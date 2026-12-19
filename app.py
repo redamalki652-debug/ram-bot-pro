@@ -107,12 +107,16 @@ def clean_name(query):
 
 def get_youtube_direct(query):
     try:
-        q = urllib.parse.quote(f"site:youtube.com {query}")
-        headers = {"User-Agent": "Mozilla/5.0"}
-        r = requests.get(f"https://duckduckgo.com/html/?q={q}", headers=headers, timeout=8)
-        m = re.findall(r'watch\?v=([a-zA-Z0-9_-]{11})', r.text)
-        if m:
-            return f"https://www.youtube.com/watch?v={m[0]}"
+        q = urllib.parse.quote(query)
+        for base in ["https://inv.nadeko.net", "https://invidious.privacyredirect.com"]:
+            try:
+                r = requests.get(f"{base}/api/v1/search?q={q}&type=video", timeout=8)
+                data = r.json()
+                if data and len(data) > 0 and "videoId" in data[0]:
+                    vid = data[0]["videoId"]
+                    return f"https://www.youtube.com/watch?v={vid}"
+            except:
+                continue
     except:
         pass
     return f"https://www.youtube.com/results?search_query={urllib.parse.quote(query)}"
@@ -152,7 +156,6 @@ def get_wiki_direct(query):
         pass
     return info, wiki_link, wiki_title, clean, found
 
-# ===== تصليح الروابط: ما بقيناش كنخمنو انستغرام و فيسبوك =====
 def get_all_sources(query):
     info, wiki_link, wiki_title, clean, found = get_wiki_direct(query)
     q = urllib.parse.quote(clean)
@@ -177,7 +180,7 @@ https://www.google.com/search?q=site:instagram.com+{q}
 """, info, found, clean
 
 def need_search(text):
-    words = ["شكون", "من هو", "واش كتعرف", "واش تعرف", "تعريف", "who is", "c'est qui", "شكون هاد", "هاد الشخصية", "فيلم", "ممثل", "لاعب"]
+    words = ["شكون", "من هو", "واش كتعرف", "واش تعرف", "تعريف", "who is", "c'est qui", "شكون هاد", "هاد الشخصية", "فيلم", "ممثل", "لاعب", "قناة", "channel"]
     return any(w in text.lower() for w in words)
 
 def need_video_link(text):
