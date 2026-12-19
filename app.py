@@ -86,7 +86,41 @@ def generate_image(prompt):
         except Exception as e:
             return f"Error: {str(e)}"
 
-# ===== الإضافة ديال الروابط =====
+# ===== الجديد 1: قلب في الانترنت و جبد التعريف + المصادر كاملين =====
+def search_web_info(query):
+    # نقلب في ويكيبيديا باش نجيبو تعريف حقيقي من الانترنت
+    try:
+        clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").strip()
+        if not clean: clean = query
+        # نجربو العربية و الفرنسية و الانجليزية
+        for lang in ['ar', 'fr', 'en']:
+            url = f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(clean)}"
+            r = requests.get(url, timeout=5)
+            if r.status_code == 200:
+                data = r.json()
+                if "extract" in data and data["extract"]:
+                    return data["extract"][:800], clean
+    except:
+        pass
+    return None, query
+
+def get_all_sources(query):
+    q = urllib.parse.quote(query)
+    return f"""
+---
+📚 **المصادر - قلب و تأكد بنفسك:**
+
+🔍 [قلب في جوجل](https://www.google.com/search?q={q})
+📖 [ويكيبيديا](https://ar.wikipedia.org/wiki/{q})
+🎥 [فيديوات في يوتيب](https://www.youtube.com/results?search_query={q})
+📘 [فيسبوك](https://www.facebook.com/search/top?q={q})
+📸 [انستغرام](https://www.instagram.com/explore/search/keyword/?q={q})
+"""
+
+def need_search(text):
+    words = ["شكون", "من هو", "واش كتعرف", "واش تعرف", "تعريف", "who is", "c'est qui", "شكون هاد", "هاد الشخصية", "فيلم", "ممثل", "لاعب"]
+    return any(w in text.lower() for w in words)
+
 def search_youtube(query):
     q = urllib.parse.quote(query + " شرح")
     return f"https://www.youtube.com/results?search_query={q}"
@@ -98,7 +132,6 @@ def need_video_link(text):
 def get_text_messages():
     return [{"role": msg["role"], "content": msg["content"]} for msg in st.session_state.messages if "content" in msg]
 
-# ===== الموديلات الجداد - حيت القدام ماتو =====
 def call_groq(messages, is_image=False):
     model = "meta-llama/llama-4-scout-17b-16e-instruct" if is_image else "openai/gpt-oss-120b"
     try:
@@ -165,8 +198,13 @@ if audio_value:
                 response, error = call_groq(messages)
                 if error: st.error(f"🚨 خطأ: {error}")
                 else:
-                    if need_video_link(user_text):
-                        response += f"\n\n🎥 **باش تفهم مزيان، هاك فيديو من مصدر صحيح:**\n👉 [تفرج في اليوتيب]({search_youtube(user_text)})"
+                    if need_search(user_text):
+                        info, clean = search_web_info(user_text)
+                        if info:
+                            response = f"قلبت ليك في الانترنت، و هاشنو لقيت:\n\n{info}\n\n{response}"
+                        response += get_all_sources(user_text)
+                    elif need_video_link(user_text):
+                        response += f"\n\n🎥 **باش تفهم مزيان، هاك فيديو:**\n👉 [تفرج في اليوتيب]({search_youtube(user_text)})"
                     audio_response = text_to_speech(response, detected_lang)
                     with st.chat_message("assistant"):
                         st.markdown(response)
@@ -191,7 +229,12 @@ if prompt_image_question:
                 response, error = call_groq(messages, is_image=True)
                 if error: st.error(f"🚨 خطأ: {error}")
                 else:
-                    if need_video_link(prompt_image_question):
+                    if need_search(prompt_image_question):
+                        info, clean = search_web_info(prompt_image_question)
+                        if info:
+                            response = f"قلبت ليك في الانترنت:\n\n{info}\n\n{response}"
+                        response += get_all_sources(prompt_image_question)
+                    elif need_video_link(prompt_image_question):
                         response += f"\n\n🎥 **هاك فيديو كيشرح هادشي:**\n👉 [تفرج في اليوتيب]({search_youtube(prompt_image_question)})"
                     st.markdown(response)
                     audio_response = text_to_speech(response, detected_lang)
@@ -226,13 +269,18 @@ if prompt_text_only:
     else:
         st.session_state.messages.append({"role": "user", "content": prompt_text_only})
         with st.chat_message("assistant"):
-            system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. كتشف اللغة و جاوب بنفسها. رد قصير."}
+            system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. المطور ديالك رضا مالكي. كتشف اللغة و جاوب بنفسها. رد قصير."}
             messages = [system_prompt] + get_text_messages()
             response, error = call_groq(messages)
             if error: st.error(f"🚨 خطأ: {error}")
             else:
-                if need_video_link(prompt_text_only):
-                    response += f"\n\n🎥 **باش تفهم مزيان، هاك فيديو من مصدر صحيح، دخل تفرج:**\n👉 [تفرج في اليوتيب]({search_youtube(prompt_text_only)})"
+                if need_search(prompt_text_only):
+                    info, clean = search_web_info(prompt_text_only)
+                    if info:
+                        response = f"قلبت ليك في الانترنت، و هاشنو لقيت:\n\n{info}\n\n{response}"
+                    response += get_all_sources(prompt_text_only)
+                elif need_video_link(prompt_text_only):
+                    response += f"\n\n🎥 **باش تفهم مزيان، هاك فيديو من مصدر صحيح:**\n👉 [تفرج في اليوتيب]({search_youtube(prompt_text_only)})"
                 audio_response = text_to_speech(response, detected_lang)
                 st.markdown(response)
                 if audio_response: st.audio(audio_response, autoplay=False)
