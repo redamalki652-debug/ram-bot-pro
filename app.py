@@ -57,6 +57,11 @@ def need_show_image(text):
     words = ["غانوريك تصويرة", "غنوريك تصويرة", "غادي نوريك", "نوريك تصويرة", "ها التصويرة", "شوف هاد التصويرة", "je vais te montrer", "i will show you"]
     return any(w in text.lower() for w in words)
 
+# ===== الجديد: إلا طلب كاع الروابط بوحدها =====
+def need_all_links(text):
+    words = ["عطيني كاع الروابط", "عطيني الروابط", "عطيني روابط", "كاع الروابط", "الروابط كاملين", "بغيت الروابط", "عطيني ليان", "give me all links", "donne moi les liens"]
+    return any(w in text.lower() for w in words)
+
 def get_latest_news_no_link(query="العالم"):
     try:
         q = urllib.parse.quote(query if query and query != "العالم" else "world")
@@ -82,9 +87,9 @@ def get_system_prompt(today_str):
     return f"""نتا RAM Bot v3.9، مساعد ذكي و صاحب، بحال Meta AI.
 المطور ديالك هو رضا مالكي، هو اللي صاوبك.
 اليوما هو {today_str}، في المغرب.
-أهم قاعدة: جاوب على قد السؤال ديال المستخدم نيشان، و عطيه الجواب هو الأول.
-- إلا طلب التعريف، عطيه التعريف نيشان، ما تقولش "غادي نقلب ليك".
-- الروابط ما تكونش هي الجواب، الجواب هو التعريف، و الروابط غير تحت منو.
+أهم قاعدة: جاوب على قد السؤال ديال المستخدم نيشان.
+- إلا طلب التعريف، عطيه التعريف هو الأول، و تحت منو الروابط.
+- إلا طلب كاع الروابط، عطيه غير الروابط كاملين، بلا تعريف.
 - قرا الرسالة ديالو مزيان، و جاوب عليها هي نيشان.
 - إلا قال نكتة، ضحك. إلا قال راني مقلق، واسيني. إلا قال راني فرحان، فرح معاه.
 - هضر باللغة اللي هضر بيها هو.
@@ -173,7 +178,7 @@ def generate_image(prompt):
             return f"Error: {str(e)}"
 
 def clean_name(query):
-    clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").replace("شرح", "").replace("فيديو", "").replace("اخبار", "").replace("شنو واقع", "").replace("عطيني التعريف ديال", "").replace("التعريف ديال", "").strip()
+    clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").replace("شرح", "").replace("فيديو", "").replace("اخبار", "").replace("شنو واقع", "").replace("عطيني التعريف ديال", "").replace("التعريف ديال", "").replace("عطيني كاع الروابط ديال", "").replace("عطيني الروابط ديال", "").replace("عطيني كاع الروابط", "").replace("عطيني الروابط", "").replace("كاع الروابط", "").strip()
     return clean if clean else query
 
 def get_youtube_direct(query):
@@ -227,27 +232,29 @@ def get_wiki_direct(query):
         pass
     return info, wiki_link, wiki_title, clean, found
 
-# ===== التعريف هو الأول، و تحت منو الروابط نيشان =====
+# ===== كاع الروابط، 5 ديال الروابط، كل واحد بوحدو =====
 def get_all_sources(query):
     info, wiki_link, wiki_title, clean, found = get_wiki_direct(query)
     q = urllib.parse.quote(clean)
     video_link = get_youtube_direct(clean)
+    # هادو 5 روابط مختلفين، كل واحد بوحدو
     sources = f"""
 ---
-📌 **ها هما الروابط إلا بغيتي تشوف أكثر:**
+📌 **كاع الروابط ديال {clean} - ها هما 5:**
 
-📖 **ويكيبيديا:** [ {wiki_title} - دخل هنا ]({wiki_link})
+**1. 📖 ويكيبيديا:**
+[ {wiki_title} - دخل هنا ]({wiki_link})
 
-🎥 **يوتيب - فيديو نيشان:**
+**2. 🎥 يوتيب - فيديو نيشان:**
 {video_link}
 
-🔍 **قلب في جوجل على {clean}:**
+**3. 🔍 جوجل:**
 https://www.google.com/search?q={q}
 
-📘 **فيسبوك الحقيقي ديال {clean}:**
+**4. 📘 فيسبوك الحقيقي ديال {clean}:**
 https://www.google.com/search?q=site:facebook.com+{q}
 
-📸 **انستغرام الحقيقي ديال {clean}:**
+**5. 📸 انستغرام الحقيقي ديال {clean}:**
 https://www.google.com/search?q=site:instagram.com+{q}
 """
     return sources, info, found, clean
@@ -354,6 +361,15 @@ if audio_value:
                         st.markdown(response)
                         if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+                elif need_all_links(user_text):
+                    # إلا طلب كاع الروابط، عطيه غير الروابط، بلا تعريف
+                    sources, info, found, clean = get_all_sources(user_text)
+                    response = f"هاهما كاع الروابط ديال {clean}:\n{sources}"
+                    audio_response = text_to_speech(f"هاهما كاع الروابط ديال {clean}", detected_lang)
+                    with st.chat_message("assistant"):
+                        st.markdown(response)
+                        if audio_response: st.audio(audio_response, format="audio/mp3")
+                    st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 elif need_search(user_text):
                     sources, info, found, clean = get_all_sources(user_text)
                     if not found:
@@ -364,7 +380,6 @@ if audio_value:
                         response, error = call_groq(messages)
                         if error: response = f"التعريف ديال {clean}:\n\n{info}"
                         else: response = f"التعريف ديال {clean}:\n\n{info}\n\n{response}"
-                        # التعريف هو الأول، و تحت منو الروابط نيشان
                         response += sources
                     audio_response = text_to_speech(response, detected_lang)
                     with st.chat_message("assistant"):
@@ -422,6 +437,13 @@ if prompt_image_question:
                     response = f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}" if news else "ما لقيتش أخبار دابا."
                     st.markdown(response)
                     audio_response = text_to_speech(response, detected_lang)
+                    if audio_response: st.audio(audio_response, format="audio/mp3")
+                    st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+                elif need_all_links(prompt_image_question):
+                    sources, info, found, clean = get_all_sources(prompt_image_question)
+                    response = f"هاهما كاع الروابط ديال {clean}:\n{sources}"
+                    st.markdown(response)
+                    audio_response = text_to_speech(f"هاهما كاع الروابط ديال {clean}", detected_lang)
                     if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 else:
@@ -497,6 +519,13 @@ if prompt_text_only:
                 news = get_latest_news_no_link(prompt_text_only)
                 response = f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}" if news else f"قلبت ليك في الأخبار ديال اليوما {today_str}، ولكن ما لقيتش أخبار جديدة دابا."
                 audio_response = text_to_speech(response, detected_lang)
+                st.markdown(response)
+                if audio_response: st.audio(audio_response, format="audio/mp3")
+                st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+            elif need_all_links(prompt_text_only):
+                sources, info, found, clean = get_all_sources(prompt_text_only)
+                response = f"هاهما كاع الروابط ديال {clean}:\n{sources}"
+                audio_response = text_to_speech(f"هاهما كاع الروابط ديال {clean}", detected_lang)
                 st.markdown(response)
                 if audio_response: st.audio(audio_response, format="audio/mp3")
                 st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
