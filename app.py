@@ -1,233 +1,166 @@
 import streamlit as st
-from groq import Groq
+import os
 import base64
-import requests
 import urllib.parse
+import requests
+from groq import Groq
 from gtts import gTTS
-from io import BytesIO
 import speech_recognition as sr
 from langdetect import detect
-import hashlib
+import io
 
-st.set_page_config(page_title="RAM Bot v3.9 AI", page_icon="🤖", layout="centered")
+# ============ الإعدادات ============
+st.set_page_config(page_title="RAM Bot Pro", page_icon="🤖", layout="wide")
 
-try:
-    GROQ_KEY = st.secrets["GROQ_KEY"]
-    client = Groq(api_key=GROQ_KEY)
-except:
-    st.error("🚨 الـ GROQ_KEY ماشي موجود. مشي للـ Settings > Secrets")
-    st.stop()
+# المفتاح ديالك - كيجيبو من Secrets
+GROQ_KEY = st.secrets.get("GROQ_KEY", os.getenv("GROQ_KEY", ""))
+client = Groq(api_key=GROQ_KEY)
 
-recognizer = sr.Recognizer()
+# الموديلات الجداد
+TEXT_MODEL = "openai/gpt-oss-120b"
+VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
 
-st.markdown("""
-<style>
-.stApp {background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);}
-.card {background: white; padding: 2rem; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); margin-bottom: 1rem; text-align: center;}
-.card h1 {color: #667eea; margin: 0; font-size: 2.2rem;}
-.section-title {color: white; font-size: 1.5rem; font-weight: bold; margin-top: 1rem;}
-.footer {text-align: center; color: white; font-size: 1.1rem; margin: 1rem 0; font-weight: bold;}
-</style>
-""", unsafe_allow_html=True)
+# ============ وظيفة التقلاب في اليوتيب و الويب ============
+def search_youtube(query):
+    q = urllib.parse.quote(query)
+    return f"https://www.youtube.com/results?search_query={q}"
 
-st.markdown("""
-<div class="card">
-    <h1>🤖 RAM Bot v3.9 ⚡ AI</h1>
-    <p><b>المطور:</b> رضا مالكي</p>
-</div>
-""", unsafe_allow_html=True)
+def search_web(query):
+    q = urllib.parse.quote(query)
+    return f"https://duckduckgo.com/?q={q}"
 
-lang_map_tts = {'ar': 'ar', 'fr': 'fr', 'en': 'en', 'es': 'es', 'de': 'de'}
+def get_search_links(user_text):
+    # إلا كان السؤال على الوزن، الصحة، الرياضة، التمارين... كيقلب ليه
+    keywords = ["وزن", "سمنة", "رجيم", "رياضة", "تمارين", "دايت", "نقص", "صحة", "اكل", "weight", "diet", "sport"]
+    if any(k in user_text.lower() for k in keywords):
+        yt = search_youtube(user_text + " نصائح تمارين شرح كامل")
+        web = search_web(user_text)
+        return yt, web
+    return None, None
 
-def detect_language(text):
+# ============ الصوت - كيسمعك ============
+def listen_mic():
+    r = sr.Recognizer()
+    with sr.Microphone() as source:
+        st.info("🎤 كنسمعك دابا... هضر")
+        audio = r.listen(source, timeout=10)
     try:
-        lang = detect(text)
-        if lang.startswith('ar'): return 'ar'
-        if lang.startswith('fr'): return 'fr'
-        if lang.startswith('es'): return 'es'
-        if lang.startswith('de'): return 'de'
-        return 'en'
+        text = r.recognize_google(audio, language="ar-MA")
+        return text
     except:
-        return 'ar'
+        return "ما سمعتكش مزيان، عاود"
 
-def encode_image(image):
-    return base64.b64encode(image.getvalue()).decode('utf-8')
-
-def text_to_speech(text, lang):
+# ============ الصوت - كيهضر معاك ============
+def speak(text, lang="ar"):
     try:
-        tts = gTTS(text=text, lang=lang_map_tts.get(lang, 'ar'), slow=False)
-        fp = BytesIO()
-        tts.write_to_fp(fp)
-        fp.seek(0)
-        return fp
+        tts = gTTS(text=text, lang=lang, slow=False)
+        buf = io.BytesIO()
+        tts.write_to_fp(buf)
+        buf.seek(0)
+        return buf.read()
     except:
         return None
 
-def speech_to_text(audio_bytes):
-    with sr.AudioFile(audio_bytes) as source:
-        audio = recognizer.record(source)
-    try:
-        for l in ['ar-MA', 'fr-FR', 'en-US']:
-            try:
-                return recognizer.recognize_google(audio, language=l)
-            except: continue
-        return ""
-    except:
-        return ""
+# ============ الواجهة ============
+st.title("🤖 RAM Bot Pro")
+st.markdown("هضر معايا بالصوت ولا بالكتابة، و صيفط ليا تصويرة إلا بغيتي")
 
-def generate_image(prompt):
-    with st.spinner("⚡ كنرسم فـ 3 ثواني..."):
-        try:
-            clean_prompt = prompt.replace("ولد ليا", "").replace("generate", "").strip()
-            encoded_prompt = urllib.parse.quote(clean_prompt)
-            url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=512&height=512&nologo=true"
-            response = requests.get(url, timeout=30)
-            return response.content if response.status_code == 200 else f"Error: {response.status_code}"
-        except Exception as e:
-            return f"Error: {str(e)}"
-
-def get_text_messages():
-    return [{"role": msg["role"], "content": msg["content"]} for msg in st.session_state.messages if "content" in msg]
-
-# --- الموديل الجديد للنص ---
-def call_groq(messages):
-    try:
-        chat_completion = client.chat.completions.create(
-            messages=messages, model="openai/gpt-oss-120b", temperature=0.7, max_tokens=2048
-        )
-        return chat_completion.choices[0].message.content, None
-    except Exception as e:
-        return None, str(e)
-
-# --- الموديل الجديد للصور ---
-def call_groq_vision(messages):
-    try:
-        chat_completion = client.chat.completions.create(
-            messages=messages, model="meta-llama/llama-4-scout-17b-16e-instruct", temperature=0.7, max_tokens=2048
-        )
-        return chat_completion.choices[0].message.content, None
-    except Exception as e:
-        return None, str(e)
-
-def clear_chat():
-    st.session_state.messages = []
-    st.session_state.uploaded_image = None
-    st.session_state.uploader_key += 1
-    st.session_state.chat_key += 100
-    st.session_state.last_image = None
-    st.session_state.last_audio_hash = None
-
+# التاريخ ديال الهضرة
 if "messages" not in st.session_state:
     st.session_state.messages = []
-if "uploaded_image" not in st.session_state:
-    st.session_state.uploaded_image = None
-if "uploader_key" not in st.session_state:
-    st.session_state.uploader_key = 0
-if "chat_key" not in st.session_state:
-    st.session_state.chat_key = 0
-if "last_image" not in st.session_state:
-    st.session_state.last_image = None
-if "last_audio_hash" not in st.session_state:
-    st.session_state.last_audio_hash = None
 
+# عرض الرسائل القديمة
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
-        if "audio" in msg and msg["audio"]:
-            st.audio(msg["audio"], autoplay=False)
-        if "image" in msg and msg["image"]:
-            st.image(msg["image"])
-            st.session_state.last_image = msg["image"]
         st.markdown(msg["content"])
 
-st.markdown('<p class="section-title">📸❓ سؤال بالصورة</p>', unsafe_allow_html=True)
-uploaded_file = st.file_uploader("Upload", type=["png", "jpg", "jpeg"], label_visibility="collapsed", key=f"uploader_{st.session_state.uploader_key}")
-st.caption("200MB per file • PNG, JPG")
-if uploaded_file:
-    st.session_state.uploaded_image = uploaded_file
-    st.session_state.last_image = uploaded_file
-    st.image(uploaded_file, width=200)
+# ============ الإدخال ============
+col1, col2, col3 = st.columns([6, 1, 1])
 
-st.markdown('<p class="section-title">🎤 هضر</p>', unsafe_allow_html=True)
-audio_value = st.audio_input(" ", label_visibility="collapsed", key=f"audio_{st.session_state.chat_key}")
+with col1:
+    user_input = st.chat_input("كتب ليا هنا... مثلا: بغيت ننقص الوزن ديالي")
 
-if audio_value:
-    audio_hash = hashlib.md5(audio_value.getvalue()).hexdigest()
-    if audio_hash != st.session_state.last_audio_hash:
-        st.session_state.last_audio_hash = audio_hash
-        st.audio(audio_value)
-        with st.spinner("كنسمعك..."):
-            user_text = speech_to_text(audio_value)
-            if user_text:
-                detected_lang = detect_language(user_text)
-                st.session_state.messages.append({"role": "user", "content": user_text})
-                system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. المطور ديالك رضا مالكي. كتشف اللغة و جاوب بنفسها. رد قصير."}
-                messages = [system_prompt] + get_text_messages()
-                response, error = call_groq(messages)
-                if error: st.error(f"🚨 خطأ: {error}")
-                else:
-                    audio_response = text_to_speech(response, detected_lang)
-                    with st.chat_message("assistant"):
-                        st.markdown(response)
-                        if audio_response: st.audio(audio_response, autoplay=False)
-                    st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+with col2:
+    mic_btn = st.button("🎤 هضر")
 
-st.button("🗑️ مسح المحادثة", on_click=clear_chat, key=f"clear_{st.session_state.chat_key}")
+with col3:
+    uploaded = st.file_uploader("📷 تصويرة", type=["jpg", "png", "jpeg"], label_visibility="collapsed")
 
-prompt_image_question = st.chat_input("سول على الصورة...", key=f"chat_img_{st.session_state.chat_key}")
-if prompt_image_question:
-    image_to_use = st.session_state.uploaded_image if st.session_state.uploaded_image else st.session_state.last_image
-    if image_to_use:
-        image_b64 = encode_image(image_to_use)
-        image_url = f"data:image/jpeg;base64,{image_b64}"
-        st.session_state.messages.append({"role": "user", "content": f"[صورة] {prompt_image_question}"})
+if mic_btn:
+    user_input = listen_mic()
+    st.success(f"سمعتك قلتي: {user_input}")
+
+# ============ إلا صيفط تصويرة ============
+image_base64 = None
+if uploaded:
+    st.image(uploaded, caption="التصويرة ديالك", width=300)
+    image_base64 = base64.b64encode(uploaded.getvalue()).decode("utf-8")
+
+# ============ الجواب ديال البوت ============
+if user_input:
+    st.session_state.messages.append({"role": "user", "content": user_input})
+    with st.chat_message("user"):
+        st.markdown(user_input)
+
+    # واش نقلب في اليوتيب ؟
+    yt_link, web_link = get_search_links(user_input)
+
+    # التعليمات ديال البوت
+    system_prompt = """
+    انت RAM Bot، صاحب ذكي و كتهضر بالدارجة المغربية.
+    - شرح مزيان، عطي نصائح عملية و واضحة.
+    - إلا سولك على الوزن، السمنة، الريجيم: شرح ليه شنو يدير خطوة بخطوة، شنو ياكل، شنو يتجنب، و شنو ديال الرياضة.
+    - ديما في اللخر قول: سول الطبيب ديالك قبل ما تبدا أي ريجيم.
+    - هضر بطريقة بسيطة و محفزة، بحال صاحبك.
+    - إلا صيفط ليك تصويرة، وصفها و جاوب عليها.
+    """
+
+    try:
+        if image_base64:
+            # إلا كاينة تصويرة، كيخدم بالموديل ديال التصاور
+            response = client.chat.completions.create(
+                model=VISION_MODEL,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": [
+                        {"type": "text", "text": user_input},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
+                    ]}
+                ],
+                max_tokens=1000
+            )
+        else:
+            response = client.chat.completions.create(
+                model=TEXT_MODEL,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_input}
+                ],
+                max_tokens=1000,
+                temperature=0.7
+            )
+
+        bot_reply = response.choices[0].message.content
+
+        # زيد روابط اليوتيب إلا كان السؤال على الصحة / الوزن
+        if yt_link:
+            bot_reply += f"\n\n---\n🎥 **باش تشوف فيديو كامل كيشرح هادشي، دخل لهنا:**\n👉 [تفرج في اليوتيب]({yt_link})\n\n🌐 **و إلا بغيتي تقرا كثر:**\n👉 [قلب في الويب]({web_link})"
+            bot_reply += "\n\n⚠️ **مهم:** هادشي نصائح عامة، سول الطبيب ديالك قبل ما تبدا."
+
         with st.chat_message("assistant"):
-            with st.spinner("كنقرا الصورة..."):
-                detected_lang = detect_language(prompt_image_question)
-                system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. كتشف اللغة و جاوب بنفسها. إلا كانت تمارين حلها خطوة بخطوة."}
-                user_content = [{"type": "text", "text": prompt_image_question}, {"type": "image_url", "image_url": {"url": image_url}}]
-                messages = [system_prompt] + get_text_messages() + [{"role": "user", "content": user_content}]
-                response, error = call_groq_vision(messages)
-                if error: st.error(f"🚨 خطأ: {error}")
-                else:
-                    st.markdown(response)
-                    audio_response = text_to_speech(response, detected_lang)
-                    if audio_response: st.audio(audio_response, autoplay=False)
-                    st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
-        st.session_state.uploaded_image = None
-        st.session_state.uploader_key += 1
-        st.session_state.chat_key += 1
-        st.rerun()
-    else:
-        st.warning("⚠️ رفع صورة الاول ولا سول على اخر صورة تولدات")
+            st.markdown(bot_reply)
 
-st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
+        # الصوت ديال البوت
+        try:
+            lang = "ar" if detect(bot_reply) == "ar" else "en"
+        except:
+            lang = "ar"
+        audio_bytes = speak(bot_reply[:500], lang=lang)
+        if audio_bytes:
+            st.audio(audio_bytes, format="audio/mp3")
 
-prompt_text_only = st.chat_input("كتب بأي لغة... ولا 'ولد ليا صورة'", key=f"chat_main_{st.session_state.chat_key}")
+        st.session_state.messages.append({"role": "assistant", "content": bot_reply})
 
-if prompt_text_only:
-    detected_lang = detect_language(prompt_text_only)
-    if any(word in prompt_text_only.lower() for word in ["ولد ليا", "generate", "draw", "صاوب ليا"]):
-        st.session_state.messages.append({"role": "user", "content": prompt_text_only})
-        with st.chat_message("assistant"):
-            image_bytes = generate_image(prompt_text_only)
-            if isinstance(image_bytes, bytes):
-                st.image(image_bytes)
-                st.session_state.last_image = image_bytes
-                st.download_button("📥 تحميل", image_bytes, "image.png")
-                audio_response = text_to_speech("تفضل الصورة ديالك", detected_lang)
-                if audio_response: st.audio(audio_response, autoplay=False)
-                st.session_state.messages.append({"role": "assistant", "content": "تفضل الصورة", "image": image_bytes, "audio": audio_response})
-            else:
-                st.error(f"خطأ: {image_bytes}")
-    else:
-        st.session_state.messages.append({"role": "user", "content": prompt_text_only})
-        with st.chat_message("assistant"):
-            system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. كتشف اللغة و جاوب بنفسها. رد قصير."}
-            messages = [system_prompt] + get_text_messages()
-            response, error = call_groq(messages)
-            if error: st.error(f"🚨 خطأ: {error}")
-            else:
-                audio_response = text_to_speech(response, detected_lang)
-                st.markdown(response)
-                if audio_response: st.audio(audio_response, autoplay=False)
-                st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+    except Exception as e:
+        st.error(f"وقع شي مشكل: {e}")
+        st.info("تأكد من GROQ_KEY في Secrets و من requirements.txt")
