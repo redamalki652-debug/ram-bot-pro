@@ -11,6 +11,10 @@ import hashlib
 import re
 from datetime import datetime
 import xml.etree.ElementTree as ET
+try:
+    from zoneinfo import ZoneInfo
+except:
+    ZoneInfo = None
 
 st.set_page_config(page_title="RAM Bot v3.9 AI", page_icon="🤖", layout="centered")
 
@@ -24,7 +28,10 @@ except:
 recognizer = sr.Recognizer()
 
 def get_today_info():
-    now = datetime.now()
+    try:
+        now = datetime.now(ZoneInfo("Africa/Casablanca")) if ZoneInfo else datetime.now()
+    except:
+        now = datetime.now()
     days_ar = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
     months_ar = ["يناير", "فبراير", "مارس", "أبريل", "ماي", "يونيو", "يوليوز", "غشت", "شتنبر", "أكتوبر", "نونبر", "دجنبر"]
     day_name_ar = days_ar[now.weekday()]
@@ -35,16 +42,13 @@ def need_date(text):
     words = ["شحال ليوما", "شحال اليوم", "شنو اليوم", "اشمن نهار", "تاريخ اليوم", "اليوم شحال", "quel jour", "what day", "what date", "today", "date"]
     return any(w in text.lower() for w in words)
 
-# ===== الجديد: الأخبار ديال العالم كامل - ديال اليوما نيشان =====
 def need_news(text):
     words = ["اخبار", "أخبار", "شنو واقع", "شنو طاري", "شنو جديد", "اخر الاخبار", "news", "actualité", "actu", "شنو واقع في العالم", "شنو واقع اليوما", "الاحداث"]
     return any(w in text.lower() for w in words)
 
 def get_latest_news(query="العالم"):
     try:
-        # نقلبو في Google News RSS - كيعطي الأخبار ديال دابا نيشان
         q = urllib.parse.quote(query if query and query != "العالم" else "world")
-        # نجربو العربية و الفرنسية و الانجليزية
         for lang, country in [('ar', 'MA'), ('fr', 'FR'), ('en', 'US')]:
             try:
                 url = f"https://news.google.com/rss/search?q={q}&hl={lang}&gl={country}&ceid={country}:{lang}"
@@ -54,7 +58,6 @@ def get_latest_news(query="العالم"):
                 for item in root.findall(".//item")[:5]:
                     title = item.find("title").text if item.find("title") is not None else ""
                     link = item.find("link").text if item.find("link") is not None else ""
-                    pub = item.find("pubDate").text if item.find("pubDate") is not None else ""
                     if title:
                         items.append(f"📰 **{title}**\n🔗 [قرا الخبر كامل]({link})")
                 if items:
@@ -64,6 +67,21 @@ def get_latest_news(query="العالم"):
     except:
         pass
     return None
+
+# ===== شخصية بحال Meta AI - كيتكيف مع أي واحد =====
+def get_system_prompt(today_str):
+    return f"""نتا RAM Bot v3.9، مساعد ذكي و صاحب، بحال Meta AI.
+المطور ديالك هو رضا مالكي، هو اللي صاوبك.
+اليوما هو {today_str}، في المغرب.
+
+أهم قاعدة: جاوب على قد السؤال ديال المستخدم نيشان.
+- قرا الرسالة ديالو مزيان، و قرا شنو قال قبل، و جاوب على داكشي اللي قال، ماشي على شي حاجة أخرى.
+- إلا قال نكتة، ضحك و جاوبو بنكتة. إلا قال راني مقلق، واسيني و سولو مالك و عاونو. إلا قال راني فرحان، فرح معاه. إلا سول سؤال، جاوبو نيشان و بوضوح.
+- هضر باللغة اللي هضر بيها هو: إلا هضر بالدارجة، هضر بالدارجة. إلا هضر بالفرنسية، هضر بالفرنسية. إلا هضر بالانجليزية، هضر بالانجليزية.
+- كون طبيعي، حنين، و ذكي. ما تكونش بارد و ما تقولش "رد قصير".
+- إلا ما عرفتيش شي حاجة، قول "ما عرفتش" بصراحة، و ما تخترعش.
+- تذكر: أي واحد كيهضر معاك، خاصو يحس بلي كتفهمو و كتجاوبو على قد سؤالو، بحال صاحبك.
+"""
 
 st.markdown("""
 <style>
@@ -304,12 +322,8 @@ if audio_value:
                         if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 elif need_news(user_text):
-                    with st.spinner("كنقلب ليك في الأخبار ديال اليوما..."):
-                        news = get_latest_news(user_text)
-                        if news:
-                            response = f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}"
-                        else:
-                            response = f"قلبت ليك في الأخبار ديال اليوما {today_str}، ولكن ما لقيتش أخبار جديدة دابا. جرب عاود من بعد شوية."
+                    news = get_latest_news(user_text)
+                    response = f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}" if news else f"قلبت ليك في الأخبار ديال اليوما {today_str}، ولكن ما لقيتش أخبار جديدة دابا."
                     audio_response = text_to_speech(response, detected_lang)
                     with st.chat_message("assistant"):
                         st.markdown(response)
@@ -321,7 +335,7 @@ if audio_value:
                         response = f"قلبت ليك في الانترنت على '{clean}'، و ما لقيتش شي شخصية مشهورة بهاد الاسم بالضبط. تأكد من الاسم."
                         response += sources
                     else:
-                        system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. اليوما هو {today_str}. جاوب غير من هاد المعلومة الصحيحة من الانترنت، و ما تزيد والو من راسك: {info}"}
+                        system_prompt = {"role": "system", "content": f"{get_system_prompt(today_str)}\nمعلومة صحيحة من الانترنت، جاوب منها و ما تزيد والو من راسك: {info}"}
                         messages = [system_prompt] + get_text_messages()
                         response, error = call_groq(messages)
                         if error: response = info
@@ -333,7 +347,7 @@ if audio_value:
                         if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 else:
-                    system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. المطور ديالك رضا مالكي. اليوما هو {today_str}. كتشف اللغة و جاوب بنفسها. رد قصير. إلا ما عرفتيش شي حاجة، قول ما عرفتش، و ما تخترعش."}
+                    system_prompt = {"role": "system", "content": get_system_prompt(today_str)}
                     messages = [system_prompt] + get_text_messages()
                     response, error = call_groq(messages)
                     if error: st.error(f"🚨 خطأ: {error}")
@@ -374,7 +388,7 @@ if prompt_image_question:
                     if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 else:
-                    system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. اليوما هو {today_str}. كتشف اللغة و جاوب بنفسها. إلا كانت تمارين حلها خطوة بخطوة. ما تخترعش."}
+                    system_prompt = {"role": "system", "content": f"{get_system_prompt(today_str)}\nإلا كانت تمارين حلها خطوة بخطوة."}
                     user_content = [{"type": "text", "text": prompt_image_question}, {"type": "image_url", "image_url": {"url": image_url}}]
                     messages = [system_prompt] + get_text_messages() + [{"role": "user", "content": user_content}]
                     response, error = call_groq(messages, is_image=True)
@@ -433,10 +447,7 @@ if prompt_text_only:
                 st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
             elif need_news(prompt_text_only):
                 news = get_latest_news(prompt_text_only)
-                if news:
-                    response = f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}"
-                else:
-                    response = f"قلبت ليك في الأخبار ديال اليوما {today_str}، ولكن ما لقيتش أخبار جديدة دابا."
+                response = f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}" if news else f"قلبت ليك في الأخبار ديال اليوما {today_str}، ولكن ما لقيتش أخبار جديدة دابا."
                 audio_response = text_to_speech(response, detected_lang)
                 st.markdown(response)
                 if audio_response: st.audio(audio_response, format="audio/mp3")
@@ -447,7 +458,7 @@ if prompt_text_only:
                     response = f"قلبت ليك في الانترنت على '{clean}'، و ما لقيتش شي شخصية مشهورة بهاد الاسم بالضبط. تأكد من الاسم و عاود سولني."
                     response += sources
                 else:
-                    system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. اليوما هو {today_str}. جاوب غير من هاد المعلومة الصحيحة من الانترنت، و ما تزيد والو من راسك: {info}"}
+                    system_prompt = {"role": "system", "content": f"{get_system_prompt(today_str)}\nمعلومة صحيحة من الانترنت، جاوب منها و ما تزيد والو من راسك: {info}"}
                     messages = [system_prompt] + get_text_messages()
                     response, error = call_groq(messages)
                     if error: response = info
@@ -458,7 +469,7 @@ if prompt_text_only:
                 if audio_response: st.audio(audio_response, format="audio/mp3")
                 st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
             else:
-                system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. المطور ديالك رضا مالكي. اليوما هو {today_str}. كتشف اللغة و جاوب بنفسها. رد قصير. إلا ما عرفتيش شي حاجة، قول ما عرفتش، و ما تخترعش."}
+                system_prompt = {"role": "system", "content": get_system_prompt(today_str)}
                 messages = [system_prompt] + get_text_messages()
                 response, error = call_groq(messages)
                 if error: st.error(f"🚨 خطأ: {error}")
