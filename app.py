@@ -86,22 +86,21 @@ def generate_image(prompt):
         except Exception as e:
             return f"Error: {str(e)}"
 
-# ===== الإضافة الجديدة 1: استخراج روابط اليوتيب - لأي مجال =====
+# ===== الإضافة ديال الروابط =====
 def search_youtube(query):
     q = urllib.parse.quote(query + " شرح")
     return f"https://www.youtube.com/results?search_query={q}"
 
 def need_video_link(text):
-    # إلا قال ما فهمتش ولا طلب فيديو، ولا أي سؤال على طريقة
     words = ["ما فهمتش", "مافهمتش", "فيديو", "video", "صيفط ليا رابط", "وريني", "كيفاش", "طريقة", "شرح"]
     return any(w in text.lower() for w in words)
 
 def get_text_messages():
     return [{"role": msg["role"], "content": msg["content"]} for msg in st.session_state.messages if "content" in msg]
 
-# ===== الإضافة الجديدة 2: موديل التصاور بوحدو باش ما تبقاش الصفحة بيضة =====
+# ===== الموديلات الجداد - حيت القدام ماتو =====
 def call_groq(messages, is_image=False):
-    model = "llama-3.2-11b-vision-preview" if is_image else "llama-3.3-70b-versatile"
+    model = "meta-llama/llama-4-scout-17b-16e-instruct" if is_image else "openai/gpt-oss-120b"
     try:
         chat_completion = client.chat.completions.create(
             messages=messages, model=model, temperature=0.7, max_tokens=2048
@@ -140,7 +139,6 @@ for msg in st.session_state.messages:
             st.session_state.last_image = msg["image"]
         st.markdown(msg["content"])
 
-# القسم 1: سؤال بالصورة
 st.markdown('<p class="section-title">📸❓ سؤال بالصورة</p>', unsafe_allow_html=True)
 uploaded_file = st.file_uploader("Upload", type=["png", "jpg", "jpeg"], label_visibility="collapsed", key=f"uploader_{st.session_state.uploader_key}")
 st.caption("200MB per file • PNG, JPG")
@@ -149,7 +147,6 @@ if uploaded_file:
     st.session_state.last_image = uploaded_file
     st.image(uploaded_file, width=200)
 
-# القسم 2: هضر
 st.markdown('<p class="section-title">🎤 هضر</p>', unsafe_allow_html=True)
 audio_value = st.audio_input(" ", label_visibility="collapsed", key=f"audio_{st.session_state.chat_key}")
 
@@ -168,7 +165,6 @@ if audio_value:
                 response, error = call_groq(messages)
                 if error: st.error(f"🚨 خطأ: {error}")
                 else:
-                    # إلا طلب فيديو، زيد الرابط
                     if need_video_link(user_text):
                         response += f"\n\n🎥 **باش تفهم مزيان، هاك فيديو من مصدر صحيح:**\n👉 [تفرج في اليوتيب]({search_youtube(user_text)})"
                     audio_response = text_to_speech(response, detected_lang)
@@ -179,7 +175,6 @@ if audio_value:
 
 st.button("🗑️ مسح المحادثة", on_click=clear_chat, key=f"clear_{st.session_state.chat_key}")
 
-# الخانة 1 الفوقانية: سول على الصورة
 prompt_image_question = st.chat_input("سول على الصورة...", key=f"chat_img_{st.session_state.chat_key}")
 if prompt_image_question:
     image_to_use = st.session_state.uploaded_image if st.session_state.uploaded_image else st.session_state.last_image
@@ -209,10 +204,8 @@ if prompt_image_question:
     else:
         st.warning("⚠️ رفع صورة الاول ولا سول على اخر صورة تولدات")
 
-# FOOTER
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
-# الخانة 2 التحانية: العادية
 prompt_text_only = st.chat_input("كتب بأي لغة... ولا 'ولد ليا صورة'", key=f"chat_main_{st.session_state.chat_key}")
 
 if prompt_text_only:
@@ -238,7 +231,6 @@ if prompt_text_only:
             response, error = call_groq(messages)
             if error: st.error(f"🚨 خطأ: {error}")
             else:
-                # ===== الإضافة الجديدة 3: إلا ما فهمش ولا سول على طريقة، صيفط رابط =====
                 if need_video_link(prompt_text_only):
                     response += f"\n\n🎥 **باش تفهم مزيان، هاك فيديو من مصدر صحيح، دخل تفرج:**\n👉 [تفرج في اليوتيب]({search_youtube(prompt_text_only)})"
                 audio_response = text_to_speech(response, detected_lang)
