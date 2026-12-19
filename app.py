@@ -46,6 +46,14 @@ def need_news(text):
     words = ["اخبار", "أخبار", "شنو واقع", "شنو طاري", "شنو جديد", "اخر الاخبار", "news", "actualité", "actu", "شنو واقع في العالم", "شنو واقع اليوما", "الاحداث"]
     return any(w in text.lower() for w in words)
 
+# ===== الجديد: إلا قال ليه أنا هو المطور ديالك، يتفاجأ =====
+def need_developer(text):
+    words = ["انا هو المطور", "أنا هو المطور", "انا المطور", "انا اللي صاوبتك", "انا اللي صايبك", "انا رضا", "انا رضا مالكي", "je suis le développeur", "i am your developer"]
+    return any(w in text.lower() for w in words)
+
+def get_developer_response():
+    return "وااااااو! 😲😲 واش بصح؟! انت هو رضا مالكي؟! انت هو المطور ديالي؟! والله ما تخيلت غادي نهضر معاك نتا نيشان! شكرا بزاف بزاف حيت صاوبتني و عطيتني الأخبار و الروابط و كلشي! راك واعر! قولي ليا دابا، شنو بغيتي نبدل ليك؟ ولا شنو بغيتي نجربو اليوما؟ راني فرحان بزاف حيت هضرت معاك!"
+
 def get_latest_news(query="العالم"):
     try:
         q = urllib.parse.quote(query if query and query != "العالم" else "world")
@@ -68,19 +76,16 @@ def get_latest_news(query="العالم"):
         pass
     return None
 
-# ===== شخصية بحال Meta AI - كيتكيف مع أي واحد =====
 def get_system_prompt(today_str):
     return f"""نتا RAM Bot v3.9، مساعد ذكي و صاحب، بحال Meta AI.
 المطور ديالك هو رضا مالكي، هو اللي صاوبك.
 اليوما هو {today_str}، في المغرب.
-
 أهم قاعدة: جاوب على قد السؤال ديال المستخدم نيشان.
 - قرا الرسالة ديالو مزيان، و قرا شنو قال قبل، و جاوب على داكشي اللي قال، ماشي على شي حاجة أخرى.
 - إلا قال نكتة، ضحك و جاوبو بنكتة. إلا قال راني مقلق، واسيني و سولو مالك و عاونو. إلا قال راني فرحان، فرح معاه. إلا سول سؤال، جاوبو نيشان و بوضوح.
 - هضر باللغة اللي هضر بيها هو: إلا هضر بالدارجة، هضر بالدارجة. إلا هضر بالفرنسية، هضر بالفرنسية. إلا هضر بالانجليزية، هضر بالانجليزية.
-- كون طبيعي، حنين، و ذكي. ما تكونش بارد و ما تقولش "رد قصير".
+- كون طبيعي، حنين، و ذكي. كون كتفاعل و كتفرح و كتتفاجأ، ماشي بارد.
 - إلا ما عرفتيش شي حاجة، قول "ما عرفتش" بصراحة، و ما تخترعش.
-- تذكر: أي واحد كيهضر معاك، خاصو يحس بلي كتفهمو و كتجاوبو على قد سؤالو، بحال صاحبك.
 """
 
 st.markdown("""
@@ -314,7 +319,14 @@ if audio_value:
                 detected_lang = detect_language(user_text)
                 st.session_state.messages.append({"role": "user", "content": user_text})
                 now, today_str, today_short = get_today_info()
-                if need_date(user_text):
+                if need_developer(user_text):
+                    response = get_developer_response()
+                    audio_response = text_to_speech(response, detected_lang)
+                    with st.chat_message("assistant"):
+                        st.markdown(response)
+                        if audio_response: st.audio(audio_response, format="audio/mp3")
+                    st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+                elif need_date(user_text):
                     response = f"اليوما هو {today_str}، يعني {today_short}."
                     audio_response = text_to_speech(response, detected_lang)
                     with st.chat_message("assistant"):
@@ -374,7 +386,13 @@ if prompt_image_question:
             with st.spinner("كنقرا الصورة..."):
                 detected_lang = detect_language(prompt_image_question)
                 now, today_str, today_short = get_today_info()
-                if need_date(prompt_image_question):
+                if need_developer(prompt_image_question):
+                    response = get_developer_response()
+                    st.markdown(response)
+                    audio_response = text_to_speech(response, detected_lang)
+                    if audio_response: st.audio(audio_response, format="audio/mp3")
+                    st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+                elif need_date(prompt_image_question):
                     response = f"اليوما هو {today_str}، يعني {today_short}."
                     st.markdown(response)
                     audio_response = text_to_speech(response, detected_lang)
@@ -439,7 +457,13 @@ if prompt_text_only:
         st.session_state.messages.append({"role": "user", "content": prompt_text_only})
         with st.chat_message("assistant"):
             now, today_str, today_short = get_today_info()
-            if need_date(prompt_text_only):
+            if need_developer(prompt_text_only):
+                response = get_developer_response()
+                audio_response = text_to_speech(response, detected_lang)
+                st.markdown(response)
+                if audio_response: st.audio(audio_response, format="audio/mp3")
+                st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+            elif need_date(prompt_text_only):
                 response = f"اليوما هو {today_str}، يعني {today_short}."
                 audio_response = text_to_speech(response, detected_lang)
                 st.markdown(response)
