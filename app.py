@@ -57,9 +57,8 @@ def need_show_image(text):
     words = ["غانوريك تصويرة", "غنوريك تصويرة", "غادي نوريك", "نوريك تصويرة", "ها التصويرة", "شوف هاد التصويرة", "je vais te montrer", "i will show you"]
     return any(w in text.lower() for w in words)
 
-# ===== الجديد: إلا طلب كاع الروابط بوحدها =====
 def need_all_links(text):
-    words = ["عطيني كاع الروابط", "عطيني الروابط", "عطيني روابط", "كاع الروابط", "الروابط كاملين", "بغيت الروابط", "عطيني ليان", "give me all links", "donne moi les liens"]
+    words = ["عطيني كاع الروابط", "عطيني الروابط", "عطيني روابط", "كاع الروابط", "الروابط كاملين", "بغيت الروابط", "عطيني ليان", "give me all links", "donne moi les liens", "عطيني روابط"]
     return any(w in text.lower() for w in words)
 
 def get_latest_news_no_link(query="العالم"):
@@ -88,13 +87,12 @@ def get_system_prompt(today_str):
 المطور ديالك هو رضا مالكي، هو اللي صاوبك.
 اليوما هو {today_str}، في المغرب.
 أهم قاعدة: جاوب على قد السؤال ديال المستخدم نيشان.
-- إلا طلب التعريف، عطيه التعريف هو الأول، و تحت منو الروابط.
-- إلا طلب كاع الروابط، عطيه غير الروابط كاملين، بلا تعريف.
+- إلا طلب التعريف، عطيه التعريف هو الأول، و تحت منو الروابط الحقيقية.
+- إلا طلب كاع الروابط، عطيه غير الروابط الحقيقية نيشان، بلا رابط ديال البحث في جوجل.
 - قرا الرسالة ديالو مزيان، و جاوب عليها هي نيشان.
 - إلا قال نكتة، ضحك. إلا قال راني مقلق، واسيني. إلا قال راني فرحان، فرح معاه.
 - هضر باللغة اللي هضر بيها هو.
-- كون طبيعي، حنين، و ذكي. ما تكونش بارد.
-- إلا ما عرفتيش شي حاجة، قول "ما عرفتش" بصراحة، و ما تخترعش.
+- كون طبيعي، حنين، و ذكي.
 """
 
 st.markdown("""
@@ -178,8 +176,41 @@ def generate_image(prompt):
             return f"Error: {str(e)}"
 
 def clean_name(query):
-    clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").replace("شرح", "").replace("فيديو", "").replace("اخبار", "").replace("شنو واقع", "").replace("عطيني التعريف ديال", "").replace("التعريف ديال", "").replace("عطيني كاع الروابط ديال", "").replace("عطيني الروابط ديال", "").replace("عطيني كاع الروابط", "").replace("عطيني الروابط", "").replace("كاع الروابط", "").strip()
-    return clean if clean else query
+    clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").replace("شرح", "").replace("فيديو", "").replace("اخبار", "").replace("شنو واقع", "").replace("عطيني التعريف ديال", "").replace("التعريف ديال", "").replace("عطيني كاع الروابط ديال", "").replace("عطيني الروابط ديال", "").replace("عطيني كاع الروابط", "").replace("عطيني الروابط", "").replace("عطيني روابط", "").replace("كاع الروابط", "").replace("الروابط كاملين", "").replace("عطيني", "").strip()
+    return clean
+
+# ===== الجديد: نقلب على الروابط الحقيقية من ويكيبيديا، ماشي رابط ديال البحث =====
+def get_real_social_links(clean, wiki_title):
+    fb_link = None
+    insta_link = None
+    yt_link = None
+    official_link = None
+    try:
+        # نقلب في ويكيبيديا الانجليزية، حيت فيها الروابط الرسمية
+        for lang in ['en', 'ar', 'fr']:
+            try:
+                url = f"https://{lang}.wikipedia.org/w/api.php?action=parse&page={urllib.parse.quote(clean)}&prop=externallinks&format=json"
+                r = requests.get(url, timeout=5, headers={"User-Agent": "Mozilla/5.0"})
+                data = r.json()
+                links = data.get("parse", {}).get("externallinks", [])
+                for l in links:
+                    if "facebook.com/" in l and not fb_link and "search" not in l and "sharer" not in l:
+                        # ناخد غير الرابط نيشان ديال الصفحة، ماشي ديال البحث
+                        if len(l) < 120 and "/posts/" not in l:
+                            fb_link = l
+                    if "instagram.com/" in l and not insta_link and "search" not in l:
+                        if len(l) < 120:
+                            insta_link = l
+                    if "youtube.com/" in l and not yt_link and "watch" not in l:
+                        if "channel/" in l or "/@" in l or "/user/" in l:
+                            yt_link = l
+                if fb_link or insta_link:
+                    break
+            except:
+                continue
+    except:
+        pass
+    return fb_link, insta_link, yt_link
 
 def get_youtube_direct(query):
     try:
@@ -199,6 +230,8 @@ def get_youtube_direct(query):
 
 def get_wiki_direct(query):
     clean = clean_name(query)
+    if not clean:
+        clean = st.session_state.get("last_topic", "")
     q = urllib.parse.quote(clean)
     wiki_link = f"https://ar.wikipedia.org/wiki/{q}"
     wiki_title = clean
@@ -230,17 +263,35 @@ def get_wiki_direct(query):
                 pass
     except:
         pass
+    if clean:
+        st.session_state.last_topic = clean
     return info, wiki_link, wiki_title, clean, found
 
-# ===== كاع الروابط، 5 ديال الروابط، كل واحد بوحدو =====
 def get_all_sources(query):
     info, wiki_link, wiki_title, clean, found = get_wiki_direct(query)
+    if not clean and st.session_state.get("last_topic"):
+        clean = st.session_state.last_topic
+        info, wiki_link, wiki_title, clean, found = get_wiki_direct(clean)
     q = urllib.parse.quote(clean)
     video_link = get_youtube_direct(clean)
-    # هادو 5 روابط مختلفين، كل واحد بوحدو
+    # روابط حقيقية من ويكيبيديا
+    fb_real, insta_real, yt_real = get_real_social_links(clean, wiki_title)
+    if yt_real:
+        video_link = yt_real
+
+    # إلا ما لقيناش الرابط الحقيقي، نقول ليه بصراحة، ماشي نعطيه رابط ديال البحث
+    if fb_real:
+        fb_text = f"[ {fb_real} ]({fb_real})"
+    else:
+        fb_text = f"ما عندوش صفحة رسمية في فيسبوك، ولا ما لقيتهاش. قلب عليه هنا: https://www.facebook.com/search/top?q={q}"
+    if insta_real:
+        insta_text = f"[ {insta_real} ]({insta_real})"
+    else:
+        insta_text = f"ما عندوش حساب رسمي في انستغرام، ولا ما لقيتوش. قلب عليه هنا: https://www.instagram.com/{q.replace(' ', '').lower()}/"
+
     sources = f"""
 ---
-📌 **كاع الروابط ديال {clean} - ها هما 5:**
+📌 **كاع الروابط الحقيقية ديال {clean}:**
 
 **1. 📖 ويكيبيديا:**
 [ {wiki_title} - دخل هنا ]({wiki_link})
@@ -252,10 +303,10 @@ def get_all_sources(query):
 https://www.google.com/search?q={q}
 
 **4. 📘 فيسبوك الحقيقي ديال {clean}:**
-https://www.google.com/search?q=site:facebook.com+{q}
+{fb_text}
 
 **5. 📸 انستغرام الحقيقي ديال {clean}:**
-https://www.google.com/search?q=site:instagram.com+{q}
+{insta_text}
 """
     return sources, info, found, clean
 
@@ -287,6 +338,7 @@ def clear_chat():
     st.session_state.chat_key += 100
     st.session_state.last_image = None
     st.session_state.last_audio_hash = None
+    st.session_state.last_topic = ""
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -300,6 +352,8 @@ if "last_image" not in st.session_state:
     st.session_state.last_image = None
 if "last_audio_hash" not in st.session_state:
     st.session_state.last_audio_hash = None
+if "last_topic" not in st.session_state:
+    st.session_state.last_topic = ""
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -362,10 +416,12 @@ if audio_value:
                         if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 elif need_all_links(user_text):
-                    # إلا طلب كاع الروابط، عطيه غير الروابط، بلا تعريف
                     sources, info, found, clean = get_all_sources(user_text)
-                    response = f"هاهما كاع الروابط ديال {clean}:\n{sources}"
-                    audio_response = text_to_speech(f"هاهما كاع الروابط ديال {clean}", detected_lang)
+                    if not clean:
+                        response = "روابط ديال من؟ قولي ليا الاسم، مثلا 'عطيني روابط ديال Patrick Jane'، و نعطيهم ليك كاملين."
+                    else:
+                        response = f"هاهما كاع الروابط الحقيقية ديال {clean}:\n{sources}"
+                    audio_response = text_to_speech(response, detected_lang)
                     with st.chat_message("assistant"):
                         st.markdown(response)
                         if audio_response: st.audio(audio_response, format="audio/mp3")
@@ -441,9 +497,12 @@ if prompt_image_question:
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 elif need_all_links(prompt_image_question):
                     sources, info, found, clean = get_all_sources(prompt_image_question)
-                    response = f"هاهما كاع الروابط ديال {clean}:\n{sources}"
+                    if not clean:
+                        response = "روابط ديال من؟ قولي ليا الاسم."
+                    else:
+                        response = f"هاهما كاع الروابط الحقيقية ديال {clean}:\n{sources}"
                     st.markdown(response)
-                    audio_response = text_to_speech(f"هاهما كاع الروابط ديال {clean}", detected_lang)
+                    audio_response = text_to_speech(response, detected_lang)
                     if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 else:
@@ -524,8 +583,11 @@ if prompt_text_only:
                 st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
             elif need_all_links(prompt_text_only):
                 sources, info, found, clean = get_all_sources(prompt_text_only)
-                response = f"هاهما كاع الروابط ديال {clean}:\n{sources}"
-                audio_response = text_to_speech(f"هاهما كاع الروابط ديال {clean}", detected_lang)
+                if not clean:
+                    response = "روابط ديال من؟ قولي ليا الاسم، مثلا 'عطيني روابط ديال Patrick Jane'، و نعطيهم ليك كاملين."
+                else:
+                    response = f"هاهما كاع الروابط الحقيقية ديال {clean}:\n{sources}"
+                audio_response = text_to_speech(response, detected_lang)
                 st.markdown(response)
                 if audio_response: st.audio(audio_response, format="audio/mp3")
                 st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
