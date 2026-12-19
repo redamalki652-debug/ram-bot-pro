@@ -46,7 +46,6 @@ def need_news(text):
     words = ["اخبار", "أخبار", "شنو واقع", "شنو طاري", "شنو جديد", "اخر الاخبار", "news", "actualité", "actu", "شنو واقع في العالم", "شنو واقع اليوما", "الاحداث"]
     return any(w in text.lower() for w in words)
 
-# ===== الجديد: إلا قال ليه أنا هو المطور ديالك، يتفاجأ =====
 def need_developer(text):
     words = ["انا هو المطور", "أنا هو المطور", "انا المطور", "انا اللي صاوبتك", "انا اللي صايبك", "انا رضا", "انا رضا مالكي", "je suis le développeur", "i am your developer"]
     return any(w in text.lower() for w in words)
@@ -54,7 +53,11 @@ def need_developer(text):
 def get_developer_response():
     return "وااااااو! 😲😲 واش بصح؟! انت هو رضا مالكي؟! انت هو المطور ديالي؟! والله ما تخيلت غادي نهضر معاك نتا نيشان! شكرا بزاف بزاف حيت صاوبتني و عطيتني الأخبار و الروابط و كلشي! راك واعر! قولي ليا دابا، شنو بغيتي نبدل ليك؟ ولا شنو بغيتي نجربو اليوما؟ راني فرحان بزاف حيت هضرت معاك!"
 
-def get_latest_news(query="العالم"):
+def need_show_image(text):
+    words = ["غانوريك تصويرة", "غنوريك تصويرة", "غادي نوريك", "نوريك تصويرة", "ها التصويرة", "شوف هاد التصويرة", "je vais te montrer", "i will show you"]
+    return any(w in text.lower() for w in words)
+
+def get_latest_news_no_link(query="العالم"):
     try:
         q = urllib.parse.quote(query if query and query != "العالم" else "world")
         for lang, country in [('ar', 'MA'), ('fr', 'FR'), ('en', 'US')]:
@@ -65,9 +68,8 @@ def get_latest_news(query="العالم"):
                 items = []
                 for item in root.findall(".//item")[:5]:
                     title = item.find("title").text if item.find("title") is not None else ""
-                    link = item.find("link").text if item.find("link") is not None else ""
                     if title:
-                        items.append(f"📰 **{title}**\n🔗 [قرا الخبر كامل]({link})")
+                        items.append(f"📰 {title}")
                 if items:
                     return "\n\n".join(items)
             except:
@@ -80,11 +82,13 @@ def get_system_prompt(today_str):
     return f"""نتا RAM Bot v3.9، مساعد ذكي و صاحب، بحال Meta AI.
 المطور ديالك هو رضا مالكي، هو اللي صاوبك.
 اليوما هو {today_str}، في المغرب.
-أهم قاعدة: جاوب على قد السؤال ديال المستخدم نيشان.
-- قرا الرسالة ديالو مزيان، و قرا شنو قال قبل، و جاوب على داكشي اللي قال، ماشي على شي حاجة أخرى.
-- إلا قال نكتة، ضحك و جاوبو بنكتة. إلا قال راني مقلق، واسيني و سولو مالك و عاونو. إلا قال راني فرحان، فرح معاه. إلا سول سؤال، جاوبو نيشان و بوضوح.
-- هضر باللغة اللي هضر بيها هو: إلا هضر بالدارجة، هضر بالدارجة. إلا هضر بالفرنسية، هضر بالفرنسية. إلا هضر بالانجليزية، هضر بالانجليزية.
-- كون طبيعي، حنين، و ذكي. كون كتفاعل و كتفرح و كتتفاجأ، ماشي بارد.
+أهم قاعدة: جاوب على قد السؤال ديال المستخدم نيشان، و عطيه الجواب هو الأول.
+- إلا طلب التعريف، عطيه التعريف نيشان، ما تقولش "غادي نقلب ليك".
+- الروابط ما تكونش هي الجواب، الجواب هو التعريف، و الروابط غير تحت منو.
+- قرا الرسالة ديالو مزيان، و جاوب عليها هي نيشان.
+- إلا قال نكتة، ضحك. إلا قال راني مقلق، واسيني. إلا قال راني فرحان، فرح معاه.
+- هضر باللغة اللي هضر بيها هو.
+- كون طبيعي، حنين، و ذكي. ما تكونش بارد.
 - إلا ما عرفتيش شي حاجة، قول "ما عرفتش" بصراحة، و ما تخترعش.
 """
 
@@ -169,7 +173,7 @@ def generate_image(prompt):
             return f"Error: {str(e)}"
 
 def clean_name(query):
-    clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").replace("شرح", "").replace("فيديو", "").replace("اخبار", "").replace("شنو واقع", "").strip()
+    clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").replace("شرح", "").replace("فيديو", "").replace("اخبار", "").replace("شنو واقع", "").replace("عطيني التعريف ديال", "").replace("التعريف ديال", "").strip()
     return clean if clean else query
 
 def get_youtube_direct(query):
@@ -223,13 +227,14 @@ def get_wiki_direct(query):
         pass
     return info, wiki_link, wiki_title, clean, found
 
+# ===== التعريف هو الأول، و تحت منو الروابط نيشان =====
 def get_all_sources(query):
     info, wiki_link, wiki_title, clean, found = get_wiki_direct(query)
     q = urllib.parse.quote(clean)
     video_link = get_youtube_direct(clean)
-    return f"""
+    sources = f"""
 ---
-📚 **المصادر المضبوطة - دخل نيشان:**
+📌 **ها هما الروابط إلا بغيتي تشوف أكثر:**
 
 📖 **ويكيبيديا:** [ {wiki_title} - دخل هنا ]({wiki_link})
 
@@ -239,15 +244,16 @@ def get_all_sources(query):
 🔍 **قلب في جوجل على {clean}:**
 https://www.google.com/search?q={q}
 
-📘 **فيسبوك الحقيقي ديال {clean} - قلب في جوجل:**
+📘 **فيسبوك الحقيقي ديال {clean}:**
 https://www.google.com/search?q=site:facebook.com+{q}
 
-📸 **انستغرام الحقيقي ديال {clean} - قلب في جوجل:**
+📸 **انستغرام الحقيقي ديال {clean}:**
 https://www.google.com/search?q=site:instagram.com+{q}
-""", info, found, clean
+"""
+    return sources, info, found, clean
 
 def need_search(text):
-    words = ["شكون", "من هو", "واش كتعرف", "واش تعرف", "تعريف", "who is", "c'est qui", "شكون هاد", "هاد الشخصية", "فيلم", "ممثل", "لاعب", "قناة", "channel"]
+    words = ["شكون", "من هو", "واش كتعرف", "واش تعرف", "تعريف", "who is", "c'est qui", "شكون هاد", "هاد الشخصية", "فيلم", "ممثل", "لاعب", "قناة", "channel", "عطيني التعريف"]
     return any(w in text.lower() for w in words)
 
 def need_video_link(text):
@@ -326,6 +332,13 @@ if audio_value:
                         st.markdown(response)
                         if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+                elif need_show_image(user_text):
+                    response = "واخا، صيفطها ليا دابا، راني كنتسناك! طلعها في البلاصة ديال التصويرة الفوق، و قولي ليا شنو بغيتي ندير بيها."
+                    audio_response = text_to_speech(response, detected_lang)
+                    with st.chat_message("assistant"):
+                        st.markdown(response)
+                        if audio_response: st.audio(audio_response, format="audio/mp3")
+                    st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 elif need_date(user_text):
                     response = f"اليوما هو {today_str}، يعني {today_short}."
                     audio_response = text_to_speech(response, detected_lang)
@@ -334,7 +347,7 @@ if audio_value:
                         if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 elif need_news(user_text):
-                    news = get_latest_news(user_text)
+                    news = get_latest_news_no_link(user_text)
                     response = f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}" if news else f"قلبت ليك في الأخبار ديال اليوما {today_str}، ولكن ما لقيتش أخبار جديدة دابا."
                     audio_response = text_to_speech(response, detected_lang)
                     with st.chat_message("assistant"):
@@ -345,13 +358,13 @@ if audio_value:
                     sources, info, found, clean = get_all_sources(user_text)
                     if not found:
                         response = f"قلبت ليك في الانترنت على '{clean}'، و ما لقيتش شي شخصية مشهورة بهاد الاسم بالضبط. تأكد من الاسم."
-                        response += sources
                     else:
-                        system_prompt = {"role": "system", "content": f"{get_system_prompt(today_str)}\nمعلومة صحيحة من الانترنت، جاوب منها و ما تزيد والو من راسك: {info}"}
+                        system_prompt = {"role": "system", "content": f"{get_system_prompt(today_str)}\nعطي التعريف ديال {clean} من هاد المعلومة: {info}"}
                         messages = [system_prompt] + get_text_messages()
                         response, error = call_groq(messages)
-                        if error: response = info
-                        else: response = f"قلبت ليك في الانترنت، و هاشنو لقيت:\n\n{info}\n\n{response}"
+                        if error: response = f"التعريف ديال {clean}:\n\n{info}"
+                        else: response = f"التعريف ديال {clean}:\n\n{info}\n\n{response}"
+                        # التعريف هو الأول، و تحت منو الروابط نيشان
                         response += sources
                     audio_response = text_to_speech(response, detected_lang)
                     with st.chat_message("assistant"):
@@ -392,6 +405,12 @@ if prompt_image_question:
                     audio_response = text_to_speech(response, detected_lang)
                     if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+                elif need_show_image(prompt_image_question):
+                    response = "واخا، صيفطها ليا دابا!"
+                    st.markdown(response)
+                    audio_response = text_to_speech(response, detected_lang)
+                    if audio_response: st.audio(audio_response, format="audio/mp3")
+                    st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 elif need_date(prompt_image_question):
                     response = f"اليوما هو {today_str}، يعني {today_short}."
                     st.markdown(response)
@@ -399,7 +418,7 @@ if prompt_image_question:
                     if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
                 elif need_news(prompt_image_question):
-                    news = get_latest_news(prompt_image_question)
+                    news = get_latest_news_no_link(prompt_image_question)
                     response = f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}" if news else "ما لقيتش أخبار دابا."
                     st.markdown(response)
                     audio_response = text_to_speech(response, detected_lang)
@@ -416,9 +435,8 @@ if prompt_image_question:
                             sources, info, found, clean = get_all_sources(prompt_image_question)
                             if not found:
                                 response = f"قلبت ليك في الانترنت على '{clean}'، و ما لقيتش شي شخصية مشهورة بهاد الاسم. تأكد من الاسم."
-                                response += sources
                             else:
-                                response = f"قلبت ليك في الانترنت:\n\n{info}\n\n{response}"
+                                response = f"التعريف ديال {clean}:\n\n{info}\n\n{response}"
                                 response += sources
                         elif need_video_link(prompt_image_question):
                             v = get_youtube_direct(prompt_image_question)
@@ -463,6 +481,12 @@ if prompt_text_only:
                 st.markdown(response)
                 if audio_response: st.audio(audio_response, format="audio/mp3")
                 st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+            elif need_show_image(prompt_text_only):
+                response = "واخا، صيفطها ليا دابا، راني كنتسناك! طلعها في البلاصة ديال التصويرة الفوق."
+                audio_response = text_to_speech(response, detected_lang)
+                st.markdown(response)
+                if audio_response: st.audio(audio_response, format="audio/mp3")
+                st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
             elif need_date(prompt_text_only):
                 response = f"اليوما هو {today_str}، يعني {today_short}."
                 audio_response = text_to_speech(response, detected_lang)
@@ -470,7 +494,7 @@ if prompt_text_only:
                 if audio_response: st.audio(audio_response, format="audio/mp3")
                 st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
             elif need_news(prompt_text_only):
-                news = get_latest_news(prompt_text_only)
+                news = get_latest_news_no_link(prompt_text_only)
                 response = f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}" if news else f"قلبت ليك في الأخبار ديال اليوما {today_str}، ولكن ما لقيتش أخبار جديدة دابا."
                 audio_response = text_to_speech(response, detected_lang)
                 st.markdown(response)
@@ -480,13 +504,12 @@ if prompt_text_only:
                 sources, info, found, clean = get_all_sources(prompt_text_only)
                 if not found:
                     response = f"قلبت ليك في الانترنت على '{clean}'، و ما لقيتش شي شخصية مشهورة بهاد الاسم بالضبط. تأكد من الاسم و عاود سولني."
-                    response += sources
                 else:
-                    system_prompt = {"role": "system", "content": f"{get_system_prompt(today_str)}\nمعلومة صحيحة من الانترنت، جاوب منها و ما تزيد والو من راسك: {info}"}
+                    system_prompt = {"role": "system", "content": f"{get_system_prompt(today_str)}\nعطي التعريف ديال {clean} من هاد المعلومة: {info}"}
                     messages = [system_prompt] + get_text_messages()
                     response, error = call_groq(messages)
-                    if error: response = info
-                    else: response = f"قلبت ليك في الانترنت، و هاشنو لقيت:\n\n{info}\n\n{response}"
+                    if error: response = f"التعريف ديال {clean}:\n\n{info}"
+                    else: response = f"التعريف ديال {clean}:\n\n{info}\n\n{response}"
                     response += sources
                 audio_response = text_to_speech(response, detected_lang)
                 st.markdown(response)
