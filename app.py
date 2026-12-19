@@ -8,6 +8,7 @@ from io import BytesIO
 import speech_recognition as sr
 from langdetect import detect
 import hashlib
+import re
 
 st.set_page_config(page_title="RAM Bot v3.9 AI", page_icon="🤖", layout="centered")
 
@@ -53,13 +54,31 @@ def detect_language(text):
 def encode_image(image):
     return base64.b64encode(image.getvalue()).decode('utf-8')
 
+# ===== تصليح الأوديو: هادي هي اللي كانت ناقصة =====
+def clean_for_speech(text):
+    # نحيدو الروابط و النجوم و الايموجي باش gTTS ما يبلوكيش
+    text = re.sub(r'https?://\S+', ' ', text)
+    text = re.sub(r'\[.*?\]\(.*?\)', ' ', text)
+    text = re.sub(r'[*#_`>|-]', ' ', text)
+    text = re.sub(r'[^\w\s.,!؟?،\u0600-\u06FF\u0750-\u077F]', ' ', text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    # إلا كان طويل بزاف، ناخدو غير 600 حرف باش ما يتقطعش
+    return text[:600]
+
 def text_to_speech(text, lang):
     try:
-        tts = gTTS(text=text, lang=lang_map_tts.get(lang, 'ar'), slow=False)
-        fp = BytesIO()
-        tts.write_to_fp(fp)
-        fp.seek(0)
-        return fp
+        clean = clean_for_speech(text)
+        if not clean: return None
+        # نقسمو لجمل صغار باش ما يخسرش
+        chunks = [clean[i:i+180] for i in range(0, len(clean), 180)]
+        full = BytesIO()
+        for c in chunks:
+            tts = gTTS(text=c, lang=lang_map_tts.get(lang, 'ar'), slow=False)
+            fp = BytesIO()
+            tts.write_to_fp(fp)
+            full.write(fp.getvalue())
+        full.seek(0)
+        return full
     except:
         return None
 
@@ -86,13 +105,10 @@ def generate_image(prompt):
         except Exception as e:
             return f"Error: {str(e)}"
 
-# ===== الجديد 1: قلب في الانترنت و جبد التعريف + المصادر كاملين =====
 def search_web_info(query):
-    # نقلب في ويكيبيديا باش نجيبو تعريف حقيقي من الانترنت
     try:
         clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").strip()
         if not clean: clean = query
-        # نجربو العربية و الفرنسية و الانجليزية
         for lang in ['ar', 'fr', 'en']:
             url = f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(clean)}"
             r = requests.get(url, timeout=5)
@@ -166,7 +182,7 @@ if "last_audio_hash" not in st.session_state:
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         if "audio" in msg and msg["audio"]:
-            st.audio(msg["audio"], autoplay=False)
+            st.audio(msg["audio"], format="audio/mp3")
         if "image" in msg and msg["image"]:
             st.image(msg["image"])
             st.session_state.last_image = msg["image"]
@@ -208,7 +224,7 @@ if audio_value:
                     audio_response = text_to_speech(response, detected_lang)
                     with st.chat_message("assistant"):
                         st.markdown(response)
-                        if audio_response: st.audio(audio_response, autoplay=False)
+                        if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
 
 st.button("🗑️ مسح المحادثة", on_click=clear_chat, key=f"clear_{st.session_state.chat_key}")
@@ -238,7 +254,7 @@ if prompt_image_question:
                         response += f"\n\n🎥 **هاك فيديو كيشرح هادشي:**\n👉 [تفرج في اليوتيب]({search_youtube(prompt_image_question)})"
                     st.markdown(response)
                     audio_response = text_to_speech(response, detected_lang)
-                    if audio_response: st.audio(audio_response, autoplay=False)
+                    if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
         st.session_state.uploaded_image = None
         st.session_state.uploader_key += 1
@@ -262,7 +278,7 @@ if prompt_text_only:
                 st.session_state.last_image = image_bytes
                 st.download_button("📥 تحميل", image_bytes, "image.png")
                 audio_response = text_to_speech("تفضل الصورة ديالك", detected_lang)
-                if audio_response: st.audio(audio_response, autoplay=False)
+                if audio_response: st.audio(audio_response, format="audio/mp3")
                 st.session_state.messages.append({"role": "assistant", "content": "تفضل الصورة", "image": image_bytes, "audio": audio_response})
             else:
                 st.error(f"خطأ: {image_bytes}")
@@ -283,5 +299,5 @@ if prompt_text_only:
                     response += f"\n\n🎥 **باش تفهم مزيان، هاك فيديو من مصدر صحيح:**\n👉 [تفرج في اليوتيب]({search_youtube(prompt_text_only)})"
                 audio_response = text_to_speech(response, detected_lang)
                 st.markdown(response)
-                if audio_response: st.audio(audio_response, autoplay=False)
+                if audio_response: st.audio(audio_response, format="audio/mp3")
                 st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
