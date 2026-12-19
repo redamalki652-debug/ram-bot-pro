@@ -2,55 +2,25 @@ import streamlit as st
 import os
 import base64
 import urllib.parse
-import requests
 from groq import Groq
 from gtts import gTTS
 import speech_recognition as sr
-from langdetect import detect
 import io
 
-# ============ الإعدادات ============
-st.set_page_config(page_title="RAM Bot Pro", page_icon="🤖", layout="wide")
+st.set_page_config(page_title="RAM Bot", page_icon="🤖", layout="wide")
 
-# المفتاح ديالك - كيجيبو من Secrets
 GROQ_KEY = st.secrets.get("GROQ_KEY", os.getenv("GROQ_KEY", ""))
 client = Groq(api_key=GROQ_KEY)
 
-# الموديلات الجداد
-TEXT_MODEL = "openai/gpt-oss-120b"
-VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
+# الموديل ديالك الأصلي - رجعتو كيفما كان
+TEXT_MODEL = "llama-3.3-70b-versatile"
+VISION_MODEL = "llama-3.2-11b-vision-preview"
 
-# ============ وظيفة التقلاب في اليوتيب و الويب ============
+# ============ التقلاب في اليوتيب - لأي حاجة ============
 def search_youtube(query):
     q = urllib.parse.quote(query)
     return f"https://www.youtube.com/results?search_query={q}"
 
-def search_web(query):
-    q = urllib.parse.quote(query)
-    return f"https://duckduckgo.com/?q={q}"
-
-def get_search_links(user_text):
-    # إلا كان السؤال على الوزن، الصحة، الرياضة، التمارين... كيقلب ليه
-    keywords = ["وزن", "سمنة", "رجيم", "رياضة", "تمارين", "دايت", "نقص", "صحة", "اكل", "weight", "diet", "sport"]
-    if any(k in user_text.lower() for k in keywords):
-        yt = search_youtube(user_text + " نصائح تمارين شرح كامل")
-        web = search_web(user_text)
-        return yt, web
-    return None, None
-
-# ============ الصوت - كيسمعك ============
-def listen_mic():
-    r = sr.Recognizer()
-    with sr.Microphone() as source:
-        st.info("🎤 كنسمعك دابا... هضر")
-        audio = r.listen(source, timeout=10)
-    try:
-        text = r.recognize_google(audio, language="ar-MA")
-        return text
-    except:
-        return "ما سمعتكش مزيان، عاود"
-
-# ============ الصوت - كيهضر معاك ============
 def speak(text, lang="ar"):
     try:
         tts = gTTS(text=text, lang=lang, slow=False)
@@ -61,63 +31,57 @@ def speak(text, lang="ar"):
     except:
         return None
 
-# ============ الواجهة ============
-st.title("🤖 RAM Bot Pro")
-st.markdown("هضر معايا بالصوت ولا بالكتابة، و صيفط ليا تصويرة إلا بغيتي")
+st.title("🤖 RAM Bot")
 
-# التاريخ ديال الهضرة
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# عرض الرسائل القديمة
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-# ============ الإدخال ============
 col1, col2, col3 = st.columns([6, 1, 1])
-
 with col1:
-    user_input = st.chat_input("كتب ليا هنا... مثلا: بغيت ننقص الوزن ديالي")
-
+    user_input = st.chat_input("كتب ليا هنا...")
 with col2:
     mic_btn = st.button("🎤 هضر")
-
 with col3:
     uploaded = st.file_uploader("📷 تصويرة", type=["jpg", "png", "jpeg"], label_visibility="collapsed")
 
 if mic_btn:
-    user_input = listen_mic()
-    st.success(f"سمعتك قلتي: {user_input}")
+    r = sr.Recognizer()
+    with sr.Microphone() as source:
+        st.info("🎤 كنسمعك...")
+        audio = r.listen(source, timeout=10)
+    try:
+        user_input = r.recognize_google(audio, language="ar-MA")
+        st.success(f"سمعتك قلتي: {user_input}")
+    except:
+        user_input = ""
 
-# ============ إلا صيفط تصويرة ============
 image_base64 = None
 if uploaded:
-    st.image(uploaded, caption="التصويرة ديالك", width=300)
+    st.image(uploaded, width=300)
     image_base64 = base64.b64encode(uploaded.getvalue()).decode("utf-8")
 
-# ============ الجواب ديال البوت ============
 if user_input:
     st.session_state.messages.append({"role": "user", "content": user_input})
     with st.chat_message("user"):
         st.markdown(user_input)
 
-    # واش نقلب في اليوتيب ؟
-    yt_link, web_link = get_search_links(user_input)
-
-    # التعليمات ديال البوت
+    # واش المستخدم ما فهمش ولا طلب فيديو ؟
+    need_video = any(k in user_input.lower() for k in ["ما فهمتش", "مافهمتش", "فيديو", "video", "صيفط ليا رابط", "وريني", "شرح بالفيديو"])
+    
     system_prompt = """
-    انت RAM Bot، صاحب ذكي و كتهضر بالدارجة المغربية.
-    - شرح مزيان، عطي نصائح عملية و واضحة.
-    - إلا سولك على الوزن، السمنة، الريجيم: شرح ليه شنو يدير خطوة بخطوة، شنو ياكل، شنو يتجنب، و شنو ديال الرياضة.
-    - ديما في اللخر قول: سول الطبيب ديالك قبل ما تبدا أي ريجيم.
-    - هضر بطريقة بسيطة و محفزة، بحال صاحبك.
-    - إلا صيفط ليك تصويرة، وصفها و جاوب عليها.
+    انت RAM Bot، صاحب ذكي كتهضر بالدارجة المغربية.
+    - شرح أي حاجة بطريقة بسيطة و واضحة.
+    - إلا قال ليك المستخدم "ما فهمتش"، عاود شرح ليه بطريقة أسهل، و قول ليه غادي نصيفط ليك فيديو.
+    - هضر على أي مجال: ألعاب، شحن جواهر، تكنولوجيا، قراية، أي حاجة.
+    - ما تخصصش غير في مجال واحد.
     """
 
     try:
         if image_base64:
-            # إلا كاينة تصويرة، كيخدم بالموديل ديال التصاور
             response = client.chat.completions.create(
                 model=VISION_MODEL,
                 messages=[
@@ -142,20 +106,17 @@ if user_input:
 
         bot_reply = response.choices[0].message.content
 
-        # زيد روابط اليوتيب إلا كان السؤال على الصحة / الوزن
-        if yt_link:
-            bot_reply += f"\n\n---\n🎥 **باش تشوف فيديو كامل كيشرح هادشي، دخل لهنا:**\n👉 [تفرج في اليوتيب]({yt_link})\n\n🌐 **و إلا بغيتي تقرا كثر:**\n👉 [قلب في الويب]({web_link})"
-            bot_reply += "\n\n⚠️ **مهم:** هادشي نصائح عامة، سول الطبيب ديالك قبل ما تبدا."
+        # إلا قال ما فهمتش، زيد ليه رابط يوتيب من مصادر صحيحة
+        if need_video:
+            # كناخدو آخر سؤال كان قبل، باش نقلبو عليه
+            last_topic = st.session_state.messages[-2]["content"] if len(st.session_state.messages) >= 2 else user_input
+            yt_link = search_youtube(last_topic + " شرح كامل")
+            bot_reply += f"\n\n---\n🎥 **صافي، باش تفهم مزيان، هاك فيديو من مصدر صحيح، دخل تفرج:**\n👉 [تفرج في اليوتيب]({yt_link})"
 
         with st.chat_message("assistant"):
             st.markdown(bot_reply)
 
-        # الصوت ديال البوت
-        try:
-            lang = "ar" if detect(bot_reply) == "ar" else "en"
-        except:
-            lang = "ar"
-        audio_bytes = speak(bot_reply[:500], lang=lang)
+        audio_bytes = speak(bot_reply[:500], lang="ar")
         if audio_bytes:
             st.audio(audio_bytes, format="audio/mp3")
 
@@ -163,4 +124,3 @@ if user_input:
 
     except Exception as e:
         st.error(f"وقع شي مشكل: {e}")
-        st.info("تأكد من GROQ_KEY في Secrets و من requirements.txt")
