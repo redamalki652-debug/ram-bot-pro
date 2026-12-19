@@ -1,7 +1,8 @@
 streamlit
-groq
+groq>=0.20.0
 requests
 gTTS
 langdetect
 SpeechRecognition
 pydub
+Pillow
