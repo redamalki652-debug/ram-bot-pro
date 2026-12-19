@@ -101,7 +101,6 @@ def generate_image(prompt):
         except Exception as e:
             return f"Error: {str(e)}"
 
-# ===== يعرف أي شخصية نيشان من الانترنت =====
 def clean_name(query):
     clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").replace("شرح", "").replace("فيديو", "").strip()
     return clean if clean else query
@@ -124,47 +123,58 @@ def get_wiki_direct(query):
     wiki_link = f"https://ar.wikipedia.org/wiki/{q}"
     wiki_title = clean
     info = None
+    found = False
     try:
         for lang in ['ar', 'fr', 'en']:
             url = f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(clean)}"
             r = requests.get(url, timeout=5)
             if r.status_code == 200:
                 data = r.json()
-                if "extract" in data and data["extract"]:
+                if data.get("type") == "disambiguation":
+                    continue
+                if "extract" in data and data["extract"] and len(data["extract"]) > 50:
                     info = data["extract"][:800]
+                    found = True
                 if "content_urls" in data and "desktop" in data["content_urls"]:
                     wiki_link = data["content_urls"]["desktop"]["page"]
                     wiki_title = data.get("title", clean)
                 break
-        if not info:
+        if not found:
             try:
                 r2 = requests.get(f"https://api.duckduckgo.com/?q={urllib.parse.quote(clean)}&format=json&no_html=1", timeout=5)
                 d2 = r2.json()
-                if d2.get("AbstractText"):
+                if d2.get("AbstractText") and len(d2.get("AbstractText")) > 50:
                     info = d2["AbstractText"][:800]
+                    found = True
             except:
                 pass
     except:
         pass
-    return info, wiki_link, wiki_title, clean
+    return info, wiki_link, wiki_title, clean, found
 
+# ===== تصليح الروابط: ما بقيناش كنخمنو انستغرام و فيسبوك =====
 def get_all_sources(query):
-    info, wiki_link, wiki_title, clean = get_wiki_direct(query)
+    info, wiki_link, wiki_title, clean, found = get_wiki_direct(query)
     q = urllib.parse.quote(clean)
-    insta_name = clean.replace(" ", "").replace(".", "").lower()
     video_link = get_youtube_direct(clean)
     return f"""
 ---
-📚 **المصادر الحقيقية - دخل نيشان:**
+📚 **المصادر المضبوطة - دخل نيشان:**
 
-📖 **ويكيبيديا:** [ {wiki_title} - دخل هنا ]({wiki_link})
-🎥 **فيديو نيشان:** [ تفرج في الفيديو دابا ]({video_link})
-📸 **انستغرام نيشان:**
-https://www.instagram.com/{insta_name}/
-📘 **فيسبوك نيشان:**
-https://www.facebook.com/{insta_name}/
-🔍 [قلب في جوجل على {clean}](https://www.google.com/search?q={q})
-""", info
+📖 **ويكيبيديا - المصدر الرسمي:** [ {wiki_title} - دخل هنا ]({wiki_link})
+
+🎥 **يوتيب - فيديو نيشان:**
+{video_link}
+
+🔍 **قلب في جوجل على {clean}:**
+https://www.google.com/search?q={q}
+
+📘 **فيسبوك الحقيقي ديال {clean} - قلب في جوجل:**
+https://www.google.com/search?q=site:facebook.com+{q}
+
+📸 **انستغرام الحقيقي ديال {clean} - قلب في جوجل:**
+https://www.google.com/search?q=site:instagram.com+{q}
+""", info, found, clean
 
 def need_search(text):
     words = ["شكون", "من هو", "واش كتعرف", "واش تعرف", "تعريف", "who is", "c'est qui", "شكون هاد", "هاد الشخصية", "فيلم", "ممثل", "لاعب"]
@@ -238,24 +248,37 @@ if audio_value:
             if user_text:
                 detected_lang = detect_language(user_text)
                 st.session_state.messages.append({"role": "user", "content": user_text})
-                system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. المطور ديالك رضا مالكي. كتشف اللغة و جاوب بنفسها. رد قصير. عندك معلومات من الانترنت، جاوب منهم و ما تقولش ما عنديش معلومات."}
-                messages = [system_prompt] + get_text_messages()
-                response, error = call_groq(messages)
-                if error: st.error(f"🚨 خطأ: {error}")
-                else:
-                    if need_search(user_text):
-                        sources, info = get_all_sources(user_text)
-                        if info:
-                            response = f"قلبت ليك في الانترنت، و هاشنو لقيت:\n\n{info}\n\n{response}"
+                if need_search(user_text):
+                    sources, info, found, clean = get_all_sources(user_text)
+                    if not found:
+                        response = f"قلبت ليك في الانترنت على '{clean}'، و ما لقيتش شي شخصية مشهورة بهاد الاسم بالضبط. تأكد من الاسم."
                         response += sources
-                    elif need_video_link(user_text):
-                        v = get_youtube_direct(user_text)
-                        response += f"\n\n🎥 **فيديو نيشان:**\n{v}"
+                    else:
+                        system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. جاوب غير من هاد المعلومة الصحيحة من الانترنت، و ما تزيد والو من راسك: {info}"}
+                        messages = [system_prompt] + get_text_messages()
+                        response, error = call_groq(messages)
+                        if error: response = info
+                        else: response = f"قلبت ليك في الانترنت، و هاشنو لقيت:\n\n{info}\n\n{response}"
+                        response += sources
                     audio_response = text_to_speech(response, detected_lang)
                     with st.chat_message("assistant"):
                         st.markdown(response)
                         if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+                else:
+                    system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. المطور ديالك رضا مالكي. كتشف اللغة و جاوب بنفسها. رد قصير. إلا ما عرفتيش شي حاجة، قول ما عرفتش، و ما تخترعش."}
+                    messages = [system_prompt] + get_text_messages()
+                    response, error = call_groq(messages)
+                    if error: st.error(f"🚨 خطأ: {error}")
+                    else:
+                        if need_video_link(user_text):
+                            v = get_youtube_direct(user_text)
+                            response += f"\n\n🎥 **فيديو نيشان:**\n{v}"
+                        audio_response = text_to_speech(response, detected_lang)
+                        with st.chat_message("assistant"):
+                            st.markdown(response)
+                            if audio_response: st.audio(audio_response, format="audio/mp3")
+                        st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
 
 st.button("🗑️ مسح المحادثة", on_click=clear_chat, key=f"clear_{st.session_state.chat_key}")
 
@@ -269,17 +292,20 @@ if prompt_image_question:
         with st.chat_message("assistant"):
             with st.spinner("كنقرا الصورة..."):
                 detected_lang = detect_language(prompt_image_question)
-                system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. كتشف اللغة و جاوب بنفسها. إلا كانت تمارين حلها خطوة بخطوة."}
+                system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. كتشف اللغة و جاوب بنفسها. إلا كانت تمارين حلها خطوة بخطوة. ما تخترعش."}
                 user_content = [{"type": "text", "text": prompt_image_question}, {"type": "image_url", "image_url": {"url": image_url}}]
                 messages = [system_prompt] + get_text_messages() + [{"role": "user", "content": user_content}]
                 response, error = call_groq(messages, is_image=True)
                 if error: st.error(f"🚨 خطأ: {error}")
                 else:
                     if need_search(prompt_image_question):
-                        sources, info = get_all_sources(prompt_image_question)
-                        if info:
+                        sources, info, found, clean = get_all_sources(prompt_image_question)
+                        if not found:
+                            response = f"قلبت ليك في الانترنت على '{clean}'، و ما لقيتش شي شخصية مشهورة بهاد الاسم. تأكد من الاسم."
+                            response += sources
+                        else:
                             response = f"قلبت ليك في الانترنت:\n\n{info}\n\n{response}"
-                        response += sources
+                            response += sources
                     elif need_video_link(prompt_image_question):
                         v = get_youtube_direct(prompt_image_question)
                         response += f"\n\n🎥 **فيديو نيشان:**\n{v}"
@@ -316,20 +342,32 @@ if prompt_text_only:
     else:
         st.session_state.messages.append({"role": "user", "content": prompt_text_only})
         with st.chat_message("assistant"):
-            system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. المطور ديالك رضا مالكي. كتشف اللغة و جاوب بنفسها. رد قصير. عندك معلومات من الانترنت، جاوب منهم و ما تقولش ما عنديش معلومات."}
-            messages = [system_prompt] + get_text_messages()
-            response, error = call_groq(messages)
-            if error: st.error(f"🚨 خطأ: {error}")
-            else:
-                if need_search(prompt_text_only):
-                    sources, info = get_all_sources(prompt_text_only)
-                    if info:
-                        response = f"قلبت ليك في الانترنت، و هاشنو لقيت:\n\n{info}\n\n{response}"
+            if need_search(prompt_text_only):
+                sources, info, found, clean = get_all_sources(prompt_text_only)
+                if not found:
+                    response = f"قلبت ليك في الانترنت على '{clean}'، و ما لقيتش شي شخصية مشهورة بهاد الاسم بالضبط. تأكد من الاسم و عاود سولني."
                     response += sources
-                elif need_video_link(prompt_text_only):
-                    v = get_youtube_direct(prompt_text_only)
-                    response += f"\n\n🎥 **فيديو نيشان:**\n{v}"
+                else:
+                    system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. جاوب غير من هاد المعلومة الصحيحة من الانترنت، و ما تزيد والو من راسك: {info}"}
+                    messages = [system_prompt] + get_text_messages()
+                    response, error = call_groq(messages)
+                    if error: response = info
+                    else: response = f"قلبت ليك في الانترنت، و هاشنو لقيت:\n\n{info}\n\n{response}"
+                    response += sources
                 audio_response = text_to_speech(response, detected_lang)
                 st.markdown(response)
                 if audio_response: st.audio(audio_response, format="audio/mp3")
                 st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+            else:
+                system_prompt = {"role": "system", "content": f"نتا RAM Bot v3.9. المطور ديالك رضا مالكي. كتشف اللغة و جاوب بنفسها. رد قصير. إلا ما عرفتيش شي حاجة، قول ما عرفتش، و ما تخترعش."}
+                messages = [system_prompt] + get_text_messages()
+                response, error = call_groq(messages)
+                if error: st.error(f"🚨 خطأ: {error}")
+                else:
+                    if need_video_link(prompt_text_only):
+                        v = get_youtube_direct(prompt_text_only)
+                        response += f"\n\n🎥 **فيديو نيشان:**\n{v}"
+                    audio_response = text_to_speech(response, detected_lang)
+                    st.markdown(response)
+                    if audio_response: st.audio(audio_response, format="audio/mp3")
+                    st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
