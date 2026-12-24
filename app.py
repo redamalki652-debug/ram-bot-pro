@@ -96,7 +96,7 @@ for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_ke
 st.markdown("""
 <style>
 .stApp {background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);}
-.block-container {padding-bottom: 100px !important; padding-left:1rem !important; padding-right:1rem !important;}
+.block-container {padding-bottom: 140px !important; padding-left:1rem !important; padding-right:1rem !important;}
 .card {background:white; padding:2rem; border-radius:20px; box-shadow:0 10px 30px rgba(0,0,0,0.3); margin-bottom:1rem; text-align:center;}
 .card h1 {color:#667eea; margin:0; font-size:2.2rem;}
 .welcome {background:white; padding:2.5rem 2rem; border-radius:25px; box-shadow:0 15px 40px rgba(0,0,0,0.35); margin:1rem 0; text-align:center;}
@@ -108,9 +108,9 @@ st.markdown("""
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
 [data-testid="stAudio"] {display:none !important;}
-/* الطابلو لتحت، بلا مساحات، على قد التيليفون */
+/* الطابلو لتحت فوق Manage app، بلا مساحات، على قد التيليفون */
 .st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
-.st-key-chatbar {position:fixed !important; bottom:12px !important;
+.st-key-chatbar {position:fixed !important; bottom:56px !important;
   left:8px !important; right:8px !important; width:calc(100vw - 16px) !important;
   max-width:720px !important; margin:0 auto !important; z-index:999 !important;}
 .st-key-chatbar > div {width:100% !important;}
