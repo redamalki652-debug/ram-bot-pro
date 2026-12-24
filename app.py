@@ -29,6 +29,74 @@ except:
 
 recognizer = sr.Recognizer()
 
+IMAGE_TRIGGERS = [
+    # الدارجة والعربية + الأخطاء الإملائية
+    "ولد ليا", "ولدليا", "ولد لي", "ولدلي", "ولد صورة", "ولد صوره",
+    "صاوب ليا", "صايب ليا", "صيب ليا", "صايبليا", "صاوبليا", "صيبليا",
+    "سايب ليا", "صايب لي", "صاوب لي", "صيب لي", "صايبلي", "صاوبلي",
+    "دير ليا صورة", "دير ليا صوره", "ديرليا صورة", "ديرليا تصويرة",
+    "دير ليا تصويرة", "دير ليا تصويره", "ديرلي تصويرة", "دير صورة",
+    "رسم ليا", "رسمليا", "رسم لي", "ارسم ليا", "ارسملي",
+    "بغيت صورة", "بغيت صوره", "بغيت تصويرة", "بغيت تصويره", "بغيت تسويرة",
+    "عطيني صورة", "عطيني صوره", "عطيني تصويرة", "عطيني تصويره",
+    "اصنع صورة", "اصنع لي صورة", "أنشئ صورة", "انشئ صورة", "اعمل صورة",
+    "ارسم", "توليد صورة", "صورة ديال", "صوره ديال", "تصويرة ديال", "تصويره ديال",
+    "تسويرة ديال", "صوار ديال", "تصاور ديال",
+    "sawb lia", "sayb lia", "sib lia", "dir lia tsawra", "dir lia soura",
+    "bghit tsawra", "bghit soura", "rsm lia", "wld lia",
+    # الفرنسية + أخطاء
+    "génère une image", "genere une image", "génère moi une image",
+    "crée une image", "cree une image", "crée moi une image", "cree moi une image",
+    "fais une image", "fai une image", "dessine", "dessin moi", "génère", "genere",
+    "image de", "photo de",
+    # الإنجليزية + أخطاء
+    "generate an image", "generate image", "generat image", "genrate image",
+    "create an image", "create image", "creat image", "make an image",
+    "make a picture", "make image", "draw", "generate", "image of", "picture of",
+    "pic of", "photo of",
+    # الإسبانية
+    "genera una imagen", "crea una imagen", "haz una imagen", "dibuja", "imagen de",
+    # الألمانية
+    "erstelle ein bild", "mach ein bild", "zeichne", "bild von",
+    # الإيطالية
+    "crea un'immagine", "genera un'immagine", "disegna", "immagine di",
+    # البرتغالية
+    "gera uma imagem", "cria uma imagem", "desenha", "imagem de",
+    # التركية
+    "bir resim oluştur", "resim çiz", "resim yap",
+    # الروسية
+    "создай изображение", "нарисуй", "сгенерируй",
+]
+
+IMAGE_HINTS = [
+    "صورة", "صوره", "تصويرة", "تصويره", "تسويرة", "تصاور", "صوار",
+    "رسم", "ارسم", "دير ليا", "ديرليا", "بغيت", "عطيني",
+    "image", "imag", "photo", "foto", "picture", "pic", "draw", "dessin",
+    "tsawra", "taswira", "soura", "sora", "rsm",
+    "imagen", "bild", "immagine", "imagem", "resim",
+]
+
+def need_generate_image(text):
+    t = text.lower()
+    if any(w in t for w in IMAGE_TRIGGERS):
+        return True
+    # إلا ما لقيناهاش فاللائحة، نخليو الـ AI يقرر، باش نفهمو أي غلط إملائي
+    if not any(h in t for h in IMAGE_HINTS):
+        return False
+    try:
+        r = client.chat.completions.create(
+            messages=[
+                {"role": "system", "content": "The user message may be in any language (Moroccan Darija, Arabic, French, English, Spanish...) and may contain spelling mistakes, for example: 'صيب ليا صوره ديال قط', 'ديرليا تصويره', 'bghit tsawra dyal ronaldo', 'fai moi une imag de chat', 'generat pic of a dog'. Decide ONLY this: is the user asking you to create/generate/draw an image? Reply with exactly YES or NO, nothing else. If the user is asking a question ABOUT an image, or wants to show you an image, reply NO."},
+                {"role": "user", "content": text},
+            ],
+            model="openai/gpt-oss-120b",
+            temperature=0,
+            max_tokens=5,
+        )
+        return r.choices[0].message.content.strip().upper().startswith("YES")
+    except:
+        return False
+
 def get_today_info():
     try:
         now = datetime.now(ZoneInfo("Africa/Casablanca")) if ZoneInfo else datetime.now()
@@ -169,16 +237,18 @@ def speech_to_text(audio_bytes):
 def generate_image(prompt):
     with st.spinner("⚡ كنرسم ليك الصورة، يقدر يتسنى شوية إلا كانت الخدمة عامرة..."):
         clean_prompt = prompt
-        for w in ["ولد ليا", "ولدليا", "صاوب ليا", "صايب ليا", "رسم ليا", "تصويرة ديال", "صورة ديال", "generate", "draw"]:
-            clean_prompt = clean_prompt.replace(w, "")
-        clean_prompt = clean_prompt.strip()
+        for w in sorted(IMAGE_TRIGGERS, key=len, reverse=True):
+            clean_prompt = re.sub(re.escape(w), "", clean_prompt, flags=re.IGNORECASE)
+        clean_prompt = clean_prompt.strip(" :،.-")
+        if not clean_prompt:
+            clean_prompt = prompt
 
         english_prompt = clean_prompt
         try:
             tr = client.chat.completions.create(
                 messages=[
-                    {"role": "system", "content": "Translate the user request into a detailed English image prompt. Reply with ONLY the English prompt, no explanation. Keep exactly what the user asked for, including names of famous people like Cristiano Ronaldo or Lionel Messi, do not add people or change the subject."},
-                    {"role": "user", "content": clean_prompt},
+                    {"role": "system", "content": "The user wrote an image request in any language, possibly with spelling mistakes (for example Moroccan Darija: 'صيب ليا صوره ديال قط' or 'ديرليا تصويره ديال رونالدو'). First understand what image they want, ignore the command words and the spelling mistakes, then write a detailed English image prompt for ONLY that subject. Reply with ONLY the English prompt, no explanation. Keep exactly what the user asked for, including names of famous people like Elon Musk, Cristiano Ronaldo or Lionel Messi, do not add people or change the subject. Unless the user explicitly asked for anime, cartoon or drawing style, make it photorealistic: add 'photorealistic, ultra detailed, realistic face, natural skin, sharp focus, professional photography'. If the user asked for anime or cartoon, keep that style instead."},
+                    {"role": "user", "content": prompt},
                 ],
                 model="openai/gpt-oss-120b",
                 temperature=0.3,
@@ -419,7 +489,17 @@ if audio_value:
                 detected_lang = detect_language(user_text)
                 st.session_state.messages.append({"role": "user", "content": user_text})
                 now, today_str, today_short = get_today_info()
-                if need_developer(user_text):
+                if need_generate_image(user_text):
+                    image_bytes = generate_image(user_text)
+                    if isinstance(image_bytes, bytes):
+                        st.image(image_bytes)
+                        st.session_state.last_image = image_bytes
+                        audio_response = text_to_speech("تفضل الصورة ديالك", detected_lang)
+                        if audio_response: st.audio(audio_response, format="audio/mp3")
+                        st.session_state.messages.append({"role": "assistant", "content": "تفضل الصورة", "image": image_bytes, "audio": audio_response})
+                    else:
+                        st.error(f"خطأ: {image_bytes}")
+                elif need_developer(user_text):
                     response = get_developer_response()
                     audio_response = text_to_speech(response, detected_lang)
                     with st.chat_message("assistant"):
@@ -572,7 +652,7 @@ prompt_text_only = st.chat_input("كتب بأي لغة... ولا 'ولد ليا 
 
 if prompt_text_only:
     detected_lang = detect_language(prompt_text_only)
-    if any(word in prompt_text_only.lower() for word in ["ولد ليا", "ولدليا", "صاوب ليا", "صايب ليا", "رسم ليا", "generate", "draw"]):
+    if need_generate_image(prompt_text_only):
         st.session_state.messages.append({"role": "user", "content": prompt_text_only})
         with st.chat_message("assistant"):
             image_bytes = generate_image(prompt_text_only)
