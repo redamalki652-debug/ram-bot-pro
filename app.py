@@ -110,24 +110,31 @@ div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-we
 .st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
 .st-key-chatbar {position:fixed !important; bottom:56px !important;
   left:8px !important; right:8px !important; width:calc(100vw - 16px) !important;
-  max-width:720px !important; margin:0 auto !important; z-index:999 !important;}
+  max-width:720px !important; margin:0 auto !important; z-index:999 !important;
+  background:white !important; border-radius:999px !important;
+  padding:4px 6px !important; box-shadow:0 4px 24px rgba(0,0,0,0.25) !important;}
 .st-key-chatbar > div {width:100% !important;}
 .st-key-chatbar [data-testid="stHorizontalBlock"] {display:flex !important;
-  flex-wrap:nowrap !important; gap:5px !important; align-items:center !important;
+  flex-wrap:nowrap !important; gap:2px !important; align-items:center !important;
   width:100% !important;}
 .st-key-chatbar [data-testid="stHorizontalBlock"] > div {
-  min-width:0 !important; width:42px !important; max-width:42px !important;
-  flex:0 0 42px !important; padding:0 !important;}
-.st-key-chatbar [data-testid="stHorizontalBlock"] > div:nth-child(2) {
+  min-width:0 !important; width:40px !important; max-width:40px !important;
+  flex:0 0 40px !important; padding:0 !important;}
+.st-key-chatbar [data-testid="stHorizontalBlock"] > div:nth-child(3) {
   width:auto !important; max-width:none !important; flex:1 1 0 !important;}
-.st-key-chatbar div.stButton > button {width:42px !important; height:42px !important;
-  min-height:42px !important; min-width:42px !important; border-radius:50% !important;
-  padding:0 !important; font-size:1.05rem !important; line-height:1 !important;}
+.st-key-chatbar div.stButton > button {width:40px !important; height:40px !important;
+  min-height:40px !important; min-width:40px !important; border-radius:50% !important;
+  padding:0 !important; font-size:1.05rem !important; line-height:1 !important;
+  background:transparent !important; border:none !important; color:#111 !important;
+  box-shadow:none !important;}
+.st-key-chatbar div.stButton > button[kind="primary"] {
+  background:#2563eb !important; color:white !important;}
 .st-key-chatbar [data-testid="stTextInput"], .st-key-chatbar [data-testid="stTextInput"] > div {
-  width:100% !important; min-width:0 !important;}
-.st-key-chatbar [data-testid="stTextInput"] input {border-radius:999px !important;
-  height:42px !important; min-height:42px !important; padding:0 0.9rem !important;
-  box-shadow:0 4px 20px rgba(0,0,0,0.25); font-size:0.95rem; width:100% !important;}
+  width:100% !important; min-width:0 !important; background:transparent !important;}
+.st-key-chatbar [data-testid="stTextInput"] input {border:none !important;
+  background:transparent !important; box-shadow:none !important;
+  height:40px !important; min-height:40px !important; padding:0 0.5rem !important;
+  font-size:0.95rem; width:100% !important; color:#111 !important;}
 .star-wrap {text-align:center; padding:3rem 0 1.5rem 0;}
 .star {display:inline-block; width:240px; height:240px;
   clip-path: polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);
@@ -426,7 +433,6 @@ def process(text, image=None):
         if img:
             st.image(img); st.session_state.last_image = img
             st.download_button("📥 تحميل الصورة", img, "image.png")
-        # الأوديو تحت الرسالة، ما كيخدمش بوحدو
         audio = text_to_speech(response, detect_language(text))
         audio_bytes = audio.getvalue() if audio else None
         if audio_bytes: st.audio(audio_bytes, format="audio/mp3")
@@ -524,6 +530,15 @@ for msg in st.session_state.messages:
         st.markdown(msg["content"])
         if msg.get("audio"): st.audio(msg["audio"], format="audio/mp3")
 
+if st.session_state.messages:
+    if st.button("🗑️ مسح المحادثة", use_container_width=True):
+        if st.session_state.conversation_id:
+            delete_conversation(st.session_state.conversation_id)
+        st.session_state.messages = []
+        st.session_state.conversation_id = None
+        st.session_state.last_topic = ""
+        st.rerun()
+
 if st.session_state.show_plus:
     st.markdown('<p class="section-title">📸❓ سؤال بالصورة</p>', unsafe_allow_html=True)
     uploaded_file = st.file_uploader("Upload", type=["png","jpg","jpeg"], label_visibility="collapsed",
@@ -558,23 +573,24 @@ if st.session_state.show_mic:
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
+# الأزرار بأيقونات حقيقية بحال التصويرة
 with st.container(key="chatbar"):
-    c_plus, c_text, c_send, c_mic, c_call = st.columns([1, 5, 1, 1, 1])
-    with c_plus:
-        if st.button("＋"):
-            st.session_state.show_plus = not st.session_state.show_plus; st.rerun()
+    c_call, c_mic, c_text, c_send, c_plus = st.columns([1, 1, 5, 1, 1])
+    with c_call:
+        if st.button("", icon=":material/graphic_eq:", help="المكالمة", type="primary"):
+            st.session_state.call_mode = True
+            st.session_state.call_state = "listening"; st.rerun()
+    with c_mic:
+        if st.button("", icon=":material/mic:"):
+            st.session_state.show_mic = not st.session_state.show_mic; st.rerun()
     with c_text:
         prompt = st.text_input("اسأل RAM Bot", placeholder="اسأل RAM Bot",
                                label_visibility="collapsed", key=f"main_{st.session_state.chat_key}")
     with c_send:
-        send_clicked = st.button("➤", type="primary")
-    with c_mic:
-        if st.button("🎤"):
-            st.session_state.show_mic = not st.session_state.show_mic; st.rerun()
-    with c_call:
-        if st.button("🔵", help="المكالمة |||"):
-            st.session_state.call_mode = True
-            st.session_state.call_state = "listening"; st.rerun()
+        send_clicked = st.button("", icon=":material/arrow_upward:")
+    with c_plus:
+        if st.button("", icon=":material/add:"):
+            st.session_state.show_plus = not st.session_state.show_plus; st.rerun()
 
 if prompt:
     st.session_state.chat_key += 1
