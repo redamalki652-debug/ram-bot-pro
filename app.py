@@ -96,7 +96,7 @@ for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_ke
 st.markdown("""
 <style>
 .stApp {background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);}
-.block-container {padding-bottom: 100px !important;}
+.block-container {padding-bottom: 100px !important; padding-left:1rem !important; padding-right:1rem !important;}
 .card {background:white; padding:2rem; border-radius:20px; box-shadow:0 10px 30px rgba(0,0,0,0.3); margin-bottom:1rem; text-align:center;}
 .card h1 {color:#667eea; margin:0; font-size:2.2rem;}
 .welcome {background:white; padding:2.5rem 2rem; border-radius:25px; box-shadow:0 15px 40px rgba(0,0,0,0.35); margin:1rem 0; text-align:center;}
@@ -108,22 +108,28 @@ st.markdown("""
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
 [data-testid="stAudio"] {display:none !important;}
-/* الطابلو لاصق لتحت، بلا مساحات كبار بيناتهم */
-.st-key-chatbar {position:fixed !important; bottom:14px !important;
-  left:10px !important; right:10px !important; z-index:999 !important;
-  max-width:720px; margin:0 auto;}
-.st-key-chatbar div[data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important;
-  gap:6px !important; align-items:center !important; width:100% !important;}
+/* الطابلو على قد شاشة التيليفون، كلشي في سطر واحد لتحت */
+.st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
+.st-key-chatbar {position:fixed !important; bottom:12px !important;
+  left:8px !important; right:8px !important; width:calc(100vw - 16px) !important;
+  max-width:720px !important; margin:0 auto !important; z-index:999 !important;}
+.st-key-chatbar > div {width:100% !important;}
+.st-key-chatbar div[data-testid="stHorizontalBlock"] {display:flex !important;
+  flex-wrap:nowrap !important; gap:5px !important; align-items:center !important;
+  width:100% !important; max-width:100% !important;}
 .st-key-chatbar div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
-  min-width:0 !important; width:46px !important; flex:0 0 46px !important; padding:0 !important;}
+  min-width:0 !important; width:42px !important; max-width:42px !important;
+  flex:0 0 42px !important; padding:0 !important;}
 .st-key-chatbar div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2) {
-  width:auto !important; flex:1 1 0 !important;}
-.st-key-chatbar div.stButton > button {width:46px !important; height:46px !important;
-  min-height:46px !important; border-radius:50% !important; padding:0 !important;
-  font-size:1.15rem !important; line-height:1 !important;}
+  width:auto !important; max-width:none !important; flex:1 1 0 !important;}
+.st-key-chatbar div.stButton > button {width:42px !important; height:42px !important;
+  min-height:42px !important; min-width:42px !important; border-radius:50% !important;
+  padding:0 !important; font-size:1.05rem !important; line-height:1 !important;}
+.st-key-chatbar div[data-testid="stTextInput"], .st-key-chatbar div[data-testid="stTextInput"] > div {
+  width:100% !important; min-width:0 !important;}
 .st-key-chatbar div[data-testid="stTextInput"] input {border-radius:999px !important;
-  height:46px !important; min-height:46px !important; padding:0 1rem !important;
-  box-shadow:0 4px 20px rgba(0,0,0,0.25); font-size:1rem; width:100% !important;}
+  height:42px !important; min-height:42px !important; padding:0 0.9rem !important;
+  box-shadow:0 4px 20px rgba(0,0,0,0.25); font-size:0.95rem; width:100% !important;}
 .star-wrap {text-align:center; padding:3rem 0 1.5rem 0;}
 .star {display:inline-block; width:240px; height:240px;
   clip-path: polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);
@@ -550,7 +556,7 @@ if st.session_state.show_mic:
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
-# الطابلو لاصق لتحت: + | الشاط | الميكرو | المكالمة، قراب لبعضياتهم
+# الطابلو لتحت في سطر واحد على قد التيليفون: + | الشاط | الميكرو | المكالمة
 with st.container(key="chatbar"):
     c_plus, c_text, c_mic, c_call = st.columns([1, 5, 1, 1])
     with c_plus:
