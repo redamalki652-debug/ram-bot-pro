@@ -249,10 +249,13 @@ def get_latest_news(query):
             if items: return "\n\n".join(items)
         except: continue
     return None
-def get_system_prompt(today_str):
-    return (f"نتا RAM Bot v1.0، مساعد ذكي و صاحب. المطور ديالك هو رضا مالكي، وهادا أول إصدار ديالك. "
+def get_system_prompt(today_str, short=False):
+    base = (f"نتا RAM Bot v1.0، مساعد ذكي و صاحب. المطور ديالك هو رضا مالكي، وهادا أول إصدار ديالك. "
             f"اليوما هو {today_str} في المغرب. المستخدم سميتو {st.session_state.username}. "
             "جاوب على قد السؤال، وهضر باللغة اللي هضر بيها المستخدم. كون طبيعي وحنين وذكي.")
+    if short:
+        base += " نتا في مكالمة مباشرة: جاوب قصير بزاف، جملة ولا جوج، بلا روابط بلا لائحة."
+    return base
 def detect_language(text):
     try:
         lang = detect(text)
@@ -386,9 +389,9 @@ def call_groq(messages, is_image=False):
         return r.choices[0].message.content, None
     except Exception as e:
         return None, str(e)
-def answer(text, image=None):
+def answer(text, image=None, short=False):
     today_str, today_short = get_today_info()
-    if not image and need_generate_image(text):
+    if not image and not short and need_generate_image(text):
         img = generate_image(text)
         return ("تفضل الصورة 🎨", img) if isinstance(img, bytes) else (f"خطأ: {img}", None)
     if has(text, ["انا هو المطور","انا المطور","انا اللي صاوبتك","انا رضا"]):
@@ -397,10 +400,10 @@ def answer(text, image=None):
         return "واخا، ورك على + وطلعها ليا 📸", None
     if has(text, ["شحال ليوما","شحال اليوم","شنو اليوم","اشمن نهار","تاريخ اليوم","what day","what date"]):
         return f"اليوما هو {today_str}، يعني {today_short}.", None
-    if has(text, ["اخبار","أخبار","شنو واقع","شنو طاري","شنو جديد","news"]):
+    if not short and has(text, ["اخبار","أخبار","شنو واقع","شنو طاري","شنو جديد","news"]):
         news = get_latest_news(text)
         return (f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}" if news else "ما لقيتش أخبار جديدة دابا."), None
-    if has(text, ["عطيني كاع الروابط","عطيني الروابط","كاع الروابط","بغيت الروابط"]):
+    if not short and has(text, ["عطيني كاع الروابط","عطيني الروابط","كاع الروابط","بغيت الروابط"]):
         sources, info, found, clean = get_all_sources(text)
         return (f"هاهما كاع الروابط الحقيقية ديال {clean}:\n{sources}" if clean else "روابط ديال من؟ 😄"), None
     if image:
@@ -409,7 +412,7 @@ def answer(text, image=None):
         messages = [{"role": "system", "content": get_system_prompt(today_str)}] + get_text_messages() + [{"role": "user", "content": content}]
         response, error = call_groq(messages, is_image=True)
         return (f"🚨 خطأ: {error}" if error else response), None
-    if has(text, ["شكون","من هو","واش كتعرف","تعريف","who is","عطيني التعريف"]):
+    if not short and has(text, ["شكون","من هو","واش كتعرف","تعريف","who is","عطيني التعريف"]):
         sources, info, found, clean = get_all_sources(text)
         if not found:
             return f"قلبت على '{clean}' وما لقيتش شي شخصية مشهورة بهاد الاسم. تأكد من الاسم.", None
@@ -417,10 +420,10 @@ def answer(text, image=None):
         response, error = call_groq(messages)
         base = f"التعريف ديال {clean}:\n\n{info}" if error else f"التعريف ديال {clean}:\n\n{info}\n\n{response}"
         return base + sources, None
-    messages = [{"role": "system", "content": get_system_prompt(today_str)}] + get_text_messages()
+    messages = [{"role": "system", "content": get_system_prompt(today_str, short=short)}] + get_text_messages()[-10:]
     response, error = call_groq(messages)
     if error: return f"🚨 خطأ: {error}", None
-    if has(text, ["ما فهمتش","مافهمتش","فيديو","video","وريني","كيفاش","شرح"]):
+    if not short and has(text, ["ما فهمتش","مافهمتش","فيديو","video","وريني","كيفاش","شرح"]):
         response += f"\n\n🎥 **فيديو نيشان:**\n{get_youtube_direct(text)}"
     return response, None
 def process(text, image=None):
@@ -438,7 +441,7 @@ def process(text, image=None):
         if audio_bytes: st.audio(audio_bytes, format="audio/mp3")
     add_message("assistant", response, image=img, audio=audio_bytes)
 
-# ---------- Call mode ⭐🌊 ----------
+# ---------- Call mode مباشرة ⭐🌊 ----------
 def pcm_to_wav(pcm, rate):
     buf = BytesIO()
     with wave.open(buf, "wb") as w:
@@ -481,14 +484,18 @@ if st.session_state.call_mode:
             {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]},
             {"urls": ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443"],
              "username": "openrelayproject", "credential": "openrelayproject"}]},
-        audio_receiver_size=1024)
+        audio_receiver_size=256)
+    # الصوت كيخدم مرة وحدة برك، ما كيتعاودش
     if st.session_state.get("call_audio"):
-        st.audio(st.session_state.call_audio, format="audio/mp3", autoplay=True)
-        if time.time() < st.session_state.get("speaking_until", 0):
-            time.sleep(0.5); st.rerun()
-        st.session_state.call_audio = None; st.session_state.call_state = "listening"
+        audio_bytes = st.session_state.call_audio
+        st.session_state.call_audio = None
+        st.audio(audio_bytes, format="audio/mp3", autoplay=True)
+        time.sleep(min(max(len(audio_bytes) / 24000, 1.5), 20))
+        st.session_state.call_state = "listening"
+        st.session_state.call_pcm = b""
+        st.rerun()
     if ctx.state.playing and ctx.audio_receiver and not muted:
-        try: frames = ctx.audio_receiver.get_frames(timeout=1)
+        try: frames = ctx.audio_receiver.get_frames(timeout=0.5)
         except: frames = []
         for frame in frames:
             try:
@@ -502,25 +509,23 @@ if st.session_state.call_mode:
                 elif st.session_state.call_speech:
                     st.session_state.call_silence += 1
             except: continue
-        if st.session_state.call_speech and st.session_state.call_silence >= 25:
+        # غير تسكت شوية صغيرة، يجاوب بالزربة
+        if st.session_state.call_speech and st.session_state.call_silence >= 6:
             pcm, rate = st.session_state.call_pcm, st.session_state.call_rate
             st.session_state.call_pcm = b""; st.session_state.call_speech = False; st.session_state.call_silence = 0
             user_text = transcribe_call(pcm, rate)
             if user_text:
                 add_message("user", user_text)
-                response, img = answer(user_text)
+                response, img = answer(user_text, short=True)
                 add_message("assistant", response, image=img)
                 st.session_state.call_last_reply = response
                 audio = text_to_speech(response, detect_language(user_text))
                 if audio:
                     st.session_state.call_audio = audio.getvalue()
-                    st.session_state.speaking_until = time.time() + max(3, len(response) / 12)
                     st.session_state.call_state = "speaking"
-            else:
-                st.session_state.call_last_reply = "⚠️ سمعت صوت ولكن ما فهمتش، قرب للميكرو وعاود"
             st.rerun()
         elif frames:
-            time.sleep(0.05); st.rerun()
+            st.rerun()
     st.stop()
 
 # ---------- Chat UI ----------
@@ -573,7 +578,6 @@ if st.session_state.show_mic:
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
-# الأزرار بأيقونات حقيقية بحال التصويرة
 with st.container(key="chatbar"):
     c_call, c_mic, c_text, c_send, c_plus = st.columns([1, 1, 5, 1, 1])
     with c_call:
