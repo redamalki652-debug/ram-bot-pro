@@ -12,7 +12,6 @@ import re
 import random
 import time
 import wave
-import struct
 from datetime import datetime
 import xml.etree.ElementTree as ET
 try:
@@ -113,7 +112,8 @@ for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_ke
              "conversation_id": None, "auth_mode": None,
              "call_mode": False, "mic_muted": False, "call_state": "listening",
              "call_pcm": b"", "call_speech": False, "call_silence": 0,
-             "call_rate": 48000, "call_last_reply": ""}.items():
+             "call_rate": 48000, "call_last_reply": "",
+             "call_audio": None, "speaking_until": 0}.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
@@ -131,8 +131,7 @@ st.markdown("""
 .footer {text-align: center; color: white; font-size: 1.1rem; margin: 1rem 0; font-weight: bold;}
 div.stButton > button {border-radius: 15px; font-size: 1.2rem; font-weight: bold; padding: 0.7rem;}
 .star-wrap {text-align:center; padding:2rem 0 1rem 0;}
-.star {display:inline-block; font-size:9rem; line-height:1;
-  filter: drop-shadow(0 0 35px rgba(255,215,0,0.9));}
+.star {display:inline-block; font-size:9rem; line-height:1; filter: drop-shadow(0 0 35px rgba(255,215,0,0.9));}
 .star-listening {animation: pulse 1.1s ease-in-out infinite;}
 .star-speaking {animation: spinpulse 2.2s linear infinite;}
 .star-muted {filter: grayscale(1) opacity(0.45); transform: scale(0.65);}
@@ -527,6 +526,7 @@ if st.session_state.call_mode:
         if st.button("📞 قطع المكالمة", use_container_width=True, type="primary"):
             st.session_state.call_mode = False; st.session_state.mic_muted = False
             st.session_state.call_pcm = b""; st.session_state.call_state = "listening"
+            st.session_state.call_audio = None
             st.rerun()
 
     if not WEBRTC_OK:
@@ -539,6 +539,15 @@ if st.session_state.call_mode:
         rtc_configuration={"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]},
         audio_receiver_size=1024)
 
+    # الصوت ديال الجواب: كنخليوه يتلعب بلا ما نمسحوه
+    if st.session_state.get("call_audio"):
+        st.audio(st.session_state.call_audio, format="audio/mp3", autoplay=True)
+        if time.time() < st.session_state.get("speaking_until", 0):
+            time.sleep(0.5)
+            st.rerun()
+        st.session_state.call_audio = None
+        st.session_state.call_state = "listening"
+
     if ctx.state.playing and ctx.audio_receiver and not muted:
         try:
             frames = ctx.audio_receiver.get_frames(timeout=1)
@@ -549,36 +558,35 @@ if st.session_state.call_mode:
                 arr = frame.to_ndarray()
                 st.session_state.call_rate = frame.sample_rate
                 if arr.ndim > 1: arr = arr[0]
-                if arr.dtype.name == "float32" or arr.dtype.name == "float64":
+                if arr.dtype.name in ("float32", "float64"):
                     arr = (arr * 32767).astype("int16")
                 else:
                     arr = arr.astype("int16")
                 rms = float((arr.astype("float64") ** 2).mean() ** 0.5) if len(arr) else 0
                 st.session_state.call_pcm += arr.tobytes()
-                if rms > 700:
+                if rms > 350:
                     st.session_state.call_speech = True
                     st.session_state.call_silence = 0
                 elif st.session_state.call_speech:
                     st.session_state.call_silence += 1
             except:
                 continue
-        # سكت تقريبا ثانية ونص من بعد ما هضر = سالا الجملة
-        if st.session_state.call_speech and st.session_state.call_silence >= 60:
+        if st.session_state.call_speech and st.session_state.call_silence >= 25:
             pcm, rate = st.session_state.call_pcm, st.session_state.call_rate
             st.session_state.call_pcm = b""; st.session_state.call_speech = False; st.session_state.call_silence = 0
-            st.session_state.call_state = "thinking"
             user_text = transcribe_call(pcm, rate)
             if user_text:
                 add_message("user", user_text)
                 response, img = answer(user_text)
                 add_message("assistant", response, image=img)
                 st.session_state.call_last_reply = f"نتا: {user_text}\n\n🤖 {response}"
-                st.session_state.call_state = "speaking"
                 audio = text_to_speech(response, detect_language(user_text))
-                if audio: st.audio(audio, format="audio/mp3", autoplay=True)
-                st.session_state.call_state = "listening"
+                if audio:
+                    st.session_state.call_audio = audio.getvalue()
+                    st.session_state.speaking_until = time.time() + max(3, len(response) / 12)
+                    st.session_state.call_state = "speaking"
             else:
-                st.session_state.call_state = "listening"
+                st.session_state.call_last_reply = "⚠️ سمعت صوت ولكن ما فهمتش، قرب للميكرو وعاود"
             st.rerun()
         elif frames:
             time.sleep(0.05); st.rerun()
