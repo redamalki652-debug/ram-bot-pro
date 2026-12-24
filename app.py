@@ -237,12 +237,18 @@ def generate_image(prompt):
         try:
             tr = client.chat.completions.create(
                 messages=[
-                    {"role": "system", "content": "The user wrote an image request in any language, possibly with spelling mistakes (for example Moroccan Darija: 'صيب ليا صوره ديال قط' or 'ديرليا تصويره ديال رونالدو'). First understand what image they want, ignore the command words and the spelling mistakes, then write a detailed English image prompt for ONLY that subject. Reply with ONLY the English prompt, no explanation. Keep exactly what the user asked for, including names of famous people like Elon Musk, Cristiano Ronaldo or Lionel Messi, do not add people or change the subject. Unless the user explicitly asked for anime, cartoon or drawing style, make it photorealistic: add 'photorealistic, ultra detailed, realistic face, natural skin, sharp focus, professional photography'. If the user asked for anime or cartoon, keep that style instead."},
+                    {"role": "system", "content": """The user wrote an image request in any language, possibly with spelling mistakes (for example Moroccan Darija: 'صيب ليا صوره ديال قط' or 'ديرليا تصويره ديال رونالدو'). First understand what image they really want, ignore the command words and the spelling mistakes, then write a detailed English image prompt for ONLY that subject. Reply with ONLY the English prompt, no explanation.
+
+IMPORTANT RULES:
+- Keep exactly what the user asked for, including names of famous people like Elon Musk, Cristiano Ronaldo or Lionel Messi. Do not add people or change the subject.
+- If the subject is an anime, cartoon, video game, movie or TV series, or a character from one (for example Dragon Ball, Goku, Vegeta, Naruto, One Piece, Luffy, Pokemon, Pikachu, Spider-Man, Batman), describe the famous characters of that series in their original anime/cartoon style, with their known clothes, hair and colors. For example 'Dragon Ball' means Goku and Vegeta from the Dragon Ball anime series fighting with energy auras, NOT a ball, NOT a dragon, NOT a street. Never make anime subjects photorealistic.
+- Only if the subject is a real person, animal, place or object, and the user did not ask for anime/cartoon/drawing, make it photorealistic: add 'photorealistic, ultra detailed, realistic face, natural skin, sharp focus, professional photography'.
+- Always add at the end: 'no text, no words, no logo, no watermark'."""},
                     {"role": "user", "content": prompt},
                 ],
                 model="openai/gpt-oss-120b",
                 temperature=0.3,
-                max_tokens=200,
+                max_tokens=250,
             )
             english_prompt = tr.choices[0].message.content.strip()
         except:
