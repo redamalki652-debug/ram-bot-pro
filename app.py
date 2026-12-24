@@ -30,7 +30,6 @@ except:
 recognizer = sr.Recognizer()
 
 IMAGE_TRIGGERS = [
-    # الدارجة والعربية + الأخطاء الإملائية
     "ولد ليا", "ولدليا", "ولد لي", "ولدلي", "ولد صورة", "ولد صوره",
     "صاوب ليا", "صايب ليا", "صيب ليا", "صايبليا", "صاوبليا", "صيبليا",
     "سايب ليا", "صايب لي", "صاوب لي", "صيب لي", "صايبلي", "صاوبلي",
@@ -44,27 +43,19 @@ IMAGE_TRIGGERS = [
     "تسويرة ديال", "صوار ديال", "تصاور ديال",
     "sawb lia", "sayb lia", "sib lia", "dir lia tsawra", "dir lia soura",
     "bghit tsawra", "bghit soura", "rsm lia", "wld lia",
-    # الفرنسية + أخطاء
     "génère une image", "genere une image", "génère moi une image",
     "crée une image", "cree une image", "crée moi une image", "cree moi une image",
     "fais une image", "fai une image", "dessine", "dessin moi", "génère", "genere",
     "image de", "photo de",
-    # الإنجليزية + أخطاء
     "generate an image", "generate image", "generat image", "genrate image",
     "create an image", "create image", "creat image", "make an image",
     "make a picture", "make image", "draw", "generate", "image of", "picture of",
     "pic of", "photo of",
-    # الإسبانية
     "genera una imagen", "crea una imagen", "haz una imagen", "dibuja", "imagen de",
-    # الألمانية
     "erstelle ein bild", "mach ein bild", "zeichne", "bild von",
-    # الإيطالية
     "crea un'immagine", "genera un'immagine", "disegna", "immagine di",
-    # البرتغالية
     "gera uma imagem", "cria uma imagem", "desenha", "imagem de",
-    # التركية
     "bir resim oluştur", "resim çiz", "resim yap",
-    # الروسية
     "создай изображение", "нарисуй", "сгенерируй",
 ]
 
@@ -80,7 +71,6 @@ def need_generate_image(text):
     t = text.lower()
     if any(w in t for w in IMAGE_TRIGGERS):
         return True
-    # إلا ما لقيناهاش فاللائحة، نخليو الـ AI يقرر، باش نفهمو أي غلط إملائي
     if not any(h in t for h in IMAGE_HINTS):
         return False
     try:
@@ -259,29 +249,35 @@ def generate_image(prompt):
             pass
 
         encoded_prompt = urllib.parse.quote(english_prompt)
-        seed = random.randint(1, 999999)
-        url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=768&height=768&seed={seed}"
-
-        for attempt in range(3):
+        last_error = ""
+        for attempt in range(5):
+            seed = random.randint(1, 999999)
+            url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=640&height=640&seed={seed}"
             try:
                 response = requests.get(url, timeout=90)
                 if response.status_code == 200 and "image" in response.headers.get("Content-Type", ""):
                     return response.content
-                if response.status_code in (402, 429):
+                last_error = f"Error: {response.status_code}"
+                if response.status_code in (402, 429, 500, 502, 503, 504):
+                    if attempt == 4:
+                        break
                     try:
-                        wait = int(response.headers.get("Retry-After", 45))
+                        wait = int(response.headers.get("Retry-After", 0))
                     except:
-                        wait = 45
+                        wait = 0
+                    if wait <= 0:
+                        wait = 15 + attempt * 10
                     wait = min(wait, 50)
-                    st.info(f"⏳ الخدمة عامرة دابا، كنتسنى {wait} ثانية ونعاود بوحدي...")
+                    st.info(f"⏳ الخدمة عامرة دابا ({response.status_code})، كنتسنى {wait} ثانية ونعاود بوحدي... المحاولة {attempt + 2} من 5")
                     time.sleep(wait)
                     continue
-                return f"Error: {response.status_code}"
+                return last_error
             except Exception as e:
-                if attempt == 2:
-                    return f"Error: {str(e)}"
-                time.sleep(5)
-        return "Error: الخدمة عامرة بزاف دابا، عاود جرب من بعد دقيقة"
+                last_error = f"Error: {str(e)}"
+                if attempt == 4:
+                    break
+                time.sleep(10)
+        return "الخدمة ديال الصور عامرة بزاف دابا، عاود جرب من بعد دقيقة 🙏"
 
 def clean_name(query):
     clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").replace("شرح", "").replace("فيديو", "").replace("اخبار", "").replace("شنو واقع", "").replace("عطيني التعريف ديال", "").replace("التعريف ديال", "").replace("عطيني كاع الروابط ديال", "").replace("عطيني الروابط ديال", "").replace("عطيني كاع الروابط", "").replace("عطيني الروابط", "").replace("عطيني روابط", "").replace("كاع الروابط", "").replace("الروابط كاملين", "").replace("عطيني", "").strip()
