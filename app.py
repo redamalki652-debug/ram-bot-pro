@@ -107,7 +107,6 @@ st.markdown("""
 .section-title {color:white; font-size:1.5rem; font-weight:bold; margin-top:1rem;}
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
-[data-testid="stAudio"] {display:none !important;}
 .st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
 .st-key-chatbar {position:fixed !important; bottom:56px !important;
   left:8px !important; right:8px !important; width:calc(100vw - 16px) !important;
@@ -203,11 +202,12 @@ with st.sidebar:
             st.session_state[k] = None
         st.session_state.messages = []; st.session_state.call_mode = False; st.rerun()
 
-def add_message(role, content, image=None):
+def add_message(role, content, image=None, audio=None):
     if role == "user" and not st.session_state.conversation_id:
         st.session_state.conversation_id = create_conversation(content)
     msg = {"role": role, "content": content}
     if image: msg["image"] = image
+    if audio: msg["audio"] = audio
     st.session_state.messages.append(msg)
     save_message(role, content)
 
@@ -426,9 +426,11 @@ def process(text, image=None):
         if img:
             st.image(img); st.session_state.last_image = img
             st.download_button("📥 تحميل الصورة", img, "image.png")
+        # الأوديو تحت الرسالة، ما كيخدمش بوحدو
         audio = text_to_speech(response, detect_language(text))
-        if audio: st.audio(audio, format="audio/mp3", autoplay=True)
-    add_message("assistant", response, image=img)
+        audio_bytes = audio.getvalue() if audio else None
+        if audio_bytes: st.audio(audio_bytes, format="audio/mp3")
+    add_message("assistant", response, image=img, audio=audio_bytes)
 
 # ---------- Call mode ⭐🌊 ----------
 def pcm_to_wav(pcm, rate):
@@ -520,6 +522,7 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         if msg.get("image"): st.image(msg["image"])
         st.markdown(msg["content"])
+        if msg.get("audio"): st.audio(msg["audio"], format="audio/mp3")
 
 if st.session_state.show_plus:
     st.markdown('<p class="section-title">📸❓ سؤال بالصورة</p>', unsafe_allow_html=True)
@@ -555,7 +558,6 @@ if st.session_state.show_mic:
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
-# الطابلو: + | الشاط | ➤ إرسال | الميكرو | المكالمة
 with st.container(key="chatbar"):
     c_plus, c_text, c_send, c_mic, c_call = st.columns([1, 5, 1, 1, 1])
     with c_plus:
@@ -574,6 +576,6 @@ with st.container(key="chatbar"):
             st.session_state.call_mode = True
             st.session_state.call_state = "listening"; st.rerun()
 
-if prompt and (send_clicked or True):
+if prompt:
     st.session_state.chat_key += 1
     process(prompt); st.rerun()
