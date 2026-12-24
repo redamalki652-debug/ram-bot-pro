@@ -16,6 +16,13 @@ try:
     PYDUB_OK = True
 except:
     PYDUB_OK = False
+try:
+    from streamlit_cookies_controller import CookieController
+    cookies = CookieController()
+    COOKIES_OK = True
+except:
+    cookies = None
+    COOKIES_OK = False
 
 st.set_page_config(page_title="RAM Bot v1.0", page_icon="⭐", layout="centered")
 try:
@@ -43,6 +50,28 @@ def auth_request(path, username, password):
         return data, None
     except Exception as e:
         return None, str(e)
+def refresh_session(refresh_token):
+    try:
+        r = requests.post(f"{SUPABASE_URL}/auth/v1/token?grant_type=refresh_token",
+                          headers=sb_headers(), json={"refresh_token": refresh_token}, timeout=10)
+        data = r.json()
+        return data if r.status_code == 200 and data.get("access_token") else None
+    except:
+        return None
+def save_login_cookie(data, username):
+    if COOKIES_OK and data.get("refresh_token"):
+        try:
+            cookies.set("ram_refresh", data["refresh_token"], max_age=60*60*24*365)
+            cookies.set("ram_username", username, max_age=60*60*24*365)
+        except:
+            pass
+def clear_login_cookie():
+    if COOKIES_OK:
+        try:
+            cookies.remove("ram_refresh")
+            cookies.remove("ram_username")
+        except:
+            pass
 def load_conversations():
     if st.session_state.get("conv_cache") is not None:
         return st.session_state.conv_cache
@@ -89,8 +118,25 @@ for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_ke
              "last_image": None, "last_audio_hash": None, "last_topic": "",
              "user_id": None, "username": None, "access_token": None,
              "conversation_id": None, "auth_mode": None, "conv_cache": None,
+             "tried_cookie": False,
              "show_plus": False, "show_mic": False}.items():
     if k not in st.session_state: st.session_state[k] = v
+
+# تسجيل الدخول المحفوظ: إلا كنتي داخل قبل، يدخلك بوحدو
+if not st.session_state.user_id and COOKIES_OK and not st.session_state.tried_cookie:
+    st.session_state.tried_cookie = True
+    try:
+        saved_refresh = cookies.get("ram_refresh")
+        saved_username = cookies.get("ram_username")
+    except:
+        saved_refresh, saved_username = None, None
+    if saved_refresh and saved_username:
+        data = refresh_session(saved_refresh)
+        if data:
+            st.session_state.access_token = data["access_token"]
+            st.session_state.user_id = data["user"]["id"]
+            st.session_state.username = saved_username
+            save_login_cookie(data, saved_username)
 
 st.markdown("""
 <style>
@@ -165,7 +211,9 @@ if not st.session_state.user_id:
                     st.session_state.access_token = data["access_token"]
                     st.session_state.user_id = data["user"]["id"]
                     st.session_state.username = username.strip().lower()
-                    st.session_state.auth_mode = None; st.rerun()
+                    st.session_state.auth_mode = None
+                    save_login_cookie(data, st.session_state.username)
+                    time.sleep(0.5); st.rerun()
                 else:
                     st.success("✅ تصايب الحساب، دابا دخل من تسجيل الدخول")
                     st.session_state.auth_mode = "login"
@@ -173,24 +221,32 @@ if not st.session_state.user_id:
             st.session_state.auth_mode = None; st.rerun()
     st.stop()
 
-# ---------- Sidebar ----------
+# ---------- Sidebar: كل محادثة وحداها مسح ----------
 with st.sidebar:
     st.write(f"👤 **{st.session_state.username}**")
     if st.button("➕ محادثة جديدة", use_container_width=True):
         st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
     st.divider()
     for conv in load_conversations():
-        if st.button(f"💬 {conv['title']}", key=f"conv_{conv['id']}", use_container_width=True):
-            st.session_state.conversation_id = conv["id"]
-            st.session_state.messages = load_messages(conv["id"]); st.rerun()
+        c_title, c_del = st.columns([5, 1])
+        with c_title:
+            if st.button(f"💬 {conv['title']}", key=f"conv_{conv['id']}", use_container_width=True):
+                st.session_state.conversation_id = conv["id"]
+                st.session_state.messages = load_messages(conv["id"]); st.rerun()
+        with c_del:
+            if st.button("🗑️", key=f"del_{conv['id']}", help="مسح هاد المحادثة"):
+                delete_conversation(conv["id"])
+                if st.session_state.conversation_id == conv["id"]:
+                    st.session_state.messages = []
+                    st.session_state.conversation_id = None
+                st.rerun()
     st.divider()
-    if st.session_state.conversation_id and st.button("🗑️ مسح هاد المحادثة", use_container_width=True):
-        delete_conversation(st.session_state.conversation_id)
-        st.session_state.messages = []; st.session_state.conversation_id = None; st.rerun()
     if st.button("🚪 خروج", use_container_width=True):
+        clear_login_cookie()
         for k in ["user_id", "username", "access_token", "conversation_id"]:
             st.session_state[k] = None
-        st.session_state.messages = []; st.session_state.conv_cache = None; st.rerun()
+        st.session_state.messages = []; st.session_state.conv_cache = None
+        st.session_state.tried_cookie = True; st.rerun()
 
 def add_message(role, content, image=None, audio=None):
     if role == "user" and not st.session_state.conversation_id:
@@ -471,7 +527,6 @@ if st.session_state.show_mic:
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
-# الطابلو: الميكرو | اسأل RAM Bot | الإرسال | +
 with st.container(key="chatbar"):
     c_mic, c_text, c_send, c_plus = st.columns([1, 5, 1, 1])
     with c_mic:
