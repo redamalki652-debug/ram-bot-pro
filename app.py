@@ -90,6 +90,7 @@ for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_ke
              "call_mode": False, "mic_muted": False, "call_state": "listening",
              "call_pcm": b"", "call_speech": False, "call_silence": 0,
              "call_rate": 48000, "call_last_reply": "", "call_audio": None,
+             "call_last_heard": "", "call_drain": False,
              "speaking_until": 0, "show_plus": False, "show_mic": False}.items():
     if k not in st.session_state: st.session_state[k] = v
 
@@ -107,6 +108,10 @@ st.markdown("""
 .section-title {color:white; font-size:1.5rem; font-weight:bold; margin-top:1rem;}
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
+/* نخبي بلاصة الاتصال STOP / SELECT DEVICE */
+div[data-testid="stCustomComponentV1"] {height:1px !important; min-height:1px !important;
+  overflow:hidden !important; opacity:0 !important; margin:0 !important; padding:0 !important;}
+div[data-testid="stCustomComponentV1"] iframe {height:1px !important;}
 .st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
 .st-key-chatbar {position:fixed !important; bottom:56px !important;
   left:8px !important; right:8px !important; width:calc(100vw - 16px) !important;
@@ -471,21 +476,31 @@ if st.session_state.call_mode:
     with col1:
         if st.button("✕ قطع", use_container_width=True, type="primary"):
             st.session_state.call_mode = False; st.session_state.mic_muted = False
-            st.session_state.call_pcm = b""; st.session_state.call_audio = None; st.rerun()
+            st.session_state.call_pcm = b""; st.session_state.call_audio = None
+            st.session_state.call_last_heard = ""; st.rerun()
     with col2:
         if st.button("🎤 حل الميكرو" if muted else "🔇 سد الميكرو", use_container_width=True):
             st.session_state.mic_muted = not muted
             st.session_state.call_pcm = b""; st.session_state.call_speech = False; st.session_state.call_silence = 0; st.rerun()
     if not WEBRTC_OK:
         st.error("🚨 زيد streamlit-webrtc في requirements.txt"); st.stop()
-    ctx = webrtc_streamer(key="ram-call", mode=WebRtcMode.SENDONLY,
-        media_stream_constraints={"audio": True, "video": False},
-        rtc_configuration={"iceServers": [
-            {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]},
-            {"urls": ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443"],
-             "username": "openrelayproject", "credential": "openrelayproject"}]},
-        audio_receiver_size=256)
-    # الصوت كيخدم مرة وحدة برك، ما كيتعاودش
+    rtc_config = {"iceServers": [
+        {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302",
+                  "stun:stun2.l.google.com:19302", "stun:stun3.l.google.com:19302"]},
+        {"urls": ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443",
+                  "turn:openrelay.metered.ca:3478", "turns:openrelay.metered.ca:5349",
+                  "turn:openrelay.metered.ca:443?transport=tcp"],
+         "username": "openrelayproject", "credential": "openrelayproject"}],
+        "iceTransportPolicy": "all"}
+    try:
+        ctx = webrtc_streamer(key="ram-call", mode=WebRtcMode.SENDONLY,
+            media_stream_constraints={"audio": True, "video": False},
+            rtc_configuration=rtc_config, audio_receiver_size=256,
+            desired_playing_state=True)
+    except TypeError:
+        ctx = webrtc_streamer(key="ram-call", mode=WebRtcMode.SENDONLY,
+            media_stream_constraints={"audio": True, "video": False},
+            rtc_configuration=rtc_config, audio_receiver_size=256)
     if st.session_state.get("call_audio"):
         audio_bytes = st.session_state.call_audio
         st.session_state.call_audio = None
@@ -493,8 +508,21 @@ if st.session_state.call_mode:
         time.sleep(min(max(len(audio_bytes) / 24000, 1.5), 20))
         st.session_state.call_state = "listening"
         st.session_state.call_pcm = b""
+        st.session_state.call_speech = False
+        st.session_state.call_silence = 0
+        st.session_state.call_drain = True
         st.rerun()
     if ctx.state.playing and ctx.audio_receiver and not muted:
+        if st.session_state.call_drain:
+            try:
+                while True:
+                    old = ctx.audio_receiver.get_frames(timeout=0.2)
+                    if not old: break
+            except:
+                pass
+            st.session_state.call_drain = False
+            st.session_state.call_pcm = b""
+            st.rerun()
         try: frames = ctx.audio_receiver.get_frames(timeout=0.5)
         except: frames = []
         for frame in frames:
@@ -503,18 +531,19 @@ if st.session_state.call_mode:
                 if arr.ndim > 1: arr = arr[0]
                 arr = (arr * 32767).astype("int16") if arr.dtype.name in ("float32","float64") else arr.astype("int16")
                 rms = float((arr.astype("float64") ** 2).mean() ** 0.5) if len(arr) else 0
-                st.session_state.call_pcm += arr.tobytes()
                 if rms > 350:
                     st.session_state.call_speech = True; st.session_state.call_silence = 0
+                    st.session_state.call_pcm += arr.tobytes()
                 elif st.session_state.call_speech:
                     st.session_state.call_silence += 1
+                    st.session_state.call_pcm += arr.tobytes()
             except: continue
-        # غير تسكت شوية صغيرة، يجاوب بالزربة
         if st.session_state.call_speech and st.session_state.call_silence >= 6:
             pcm, rate = st.session_state.call_pcm, st.session_state.call_rate
             st.session_state.call_pcm = b""; st.session_state.call_speech = False; st.session_state.call_silence = 0
             user_text = transcribe_call(pcm, rate)
-            if user_text:
+            if user_text and user_text != st.session_state.call_last_heard:
+                st.session_state.call_last_heard = user_text
                 add_message("user", user_text)
                 response, img = answer(user_text, short=True)
                 add_message("assistant", response, image=img)
@@ -583,7 +612,9 @@ with st.container(key="chatbar"):
     with c_call:
         if st.button("", icon=":material/graphic_eq:", help="المكالمة", type="primary"):
             st.session_state.call_mode = True
-            st.session_state.call_state = "listening"; st.rerun()
+            st.session_state.call_state = "listening"
+            st.session_state.call_last_heard = ""
+            st.session_state.call_pcm = b""; st.rerun()
     with c_mic:
         if st.button("", icon=":material/mic:"):
             st.session_state.show_mic = not st.session_state.show_mic; st.rerun()
