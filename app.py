@@ -9,6 +9,8 @@ import speech_recognition as sr
 from langdetect import detect
 import hashlib
 import re
+import random
+import time
 from datetime import datetime
 import xml.etree.ElementTree as ET
 try:
@@ -165,28 +167,62 @@ def speech_to_text(audio_bytes):
         return ""
 
 def generate_image(prompt):
-    with st.spinner("⚡ كنرسم فـ 3 ثواني..."):
+    with st.spinner("⚡ كنرسم ليك الصورة، يقدر يتسنى شوية إلا كانت الخدمة عامرة..."):
+        clean_prompt = prompt
+        for w in ["ولد ليا", "ولدليا", "صاوب ليا", "صايب ليا", "رسم ليا", "تصويرة ديال", "صورة ديال", "generate", "draw"]:
+            clean_prompt = clean_prompt.replace(w, "")
+        clean_prompt = clean_prompt.strip()
+
+        english_prompt = clean_prompt
         try:
-            clean_prompt = prompt.replace("ولد ليا", "").replace("generate", "").strip()
-            encoded_prompt = urllib.parse.quote(clean_prompt)
-            url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=512&height=512&nologo=true"
-            response = requests.get(url, timeout=30)
-            return response.content if response.status_code == 200 else f"Error: {response.status_code}"
-        except Exception as e:
-            return f"Error: {str(e)}"
+            tr = client.chat.completions.create(
+                messages=[
+                    {"role": "system", "content": "Translate the user request into a detailed English image prompt. Reply with ONLY the English prompt, no explanation. Keep exactly what the user asked for, including names of famous people like Cristiano Ronaldo or Lionel Messi, do not add people or change the subject."},
+                    {"role": "user", "content": clean_prompt},
+                ],
+                model="openai/gpt-oss-120b",
+                temperature=0.3,
+                max_tokens=200,
+            )
+            english_prompt = tr.choices[0].message.content.strip()
+        except:
+            pass
+
+        encoded_prompt = urllib.parse.quote(english_prompt)
+        seed = random.randint(1, 999999)
+        url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=768&height=768&seed={seed}"
+
+        for attempt in range(3):
+            try:
+                response = requests.get(url, timeout=90)
+                if response.status_code == 200 and "image" in response.headers.get("Content-Type", ""):
+                    return response.content
+                if response.status_code in (402, 429):
+                    try:
+                        wait = int(response.headers.get("Retry-After", 45))
+                    except:
+                        wait = 45
+                    wait = min(wait, 50)
+                    st.info(f"⏳ الخدمة عامرة دابا، كنتسنى {wait} ثانية ونعاود بوحدي...")
+                    time.sleep(wait)
+                    continue
+                return f"Error: {response.status_code}"
+            except Exception as e:
+                if attempt == 2:
+                    return f"Error: {str(e)}"
+                time.sleep(5)
+        return "Error: الخدمة عامرة بزاف دابا، عاود جرب من بعد دقيقة"
 
 def clean_name(query):
     clean = query.replace("شكون هو", "").replace("شكون هي", "").replace("واش كتعرف", "").replace("من هو", "").replace("who is", "").replace("شرح", "").replace("فيديو", "").replace("اخبار", "").replace("شنو واقع", "").replace("عطيني التعريف ديال", "").replace("التعريف ديال", "").replace("عطيني كاع الروابط ديال", "").replace("عطيني الروابط ديال", "").replace("عطيني كاع الروابط", "").replace("عطيني الروابط", "").replace("عطيني روابط", "").replace("كاع الروابط", "").replace("الروابط كاملين", "").replace("عطيني", "").strip()
     return clean
 
-# ===== الجديد: نقلب على الروابط الحقيقية من ويكيبيديا، ماشي رابط ديال البحث =====
 def get_real_social_links(clean, wiki_title):
     fb_link = None
     insta_link = None
     yt_link = None
     official_link = None
     try:
-        # نقلب في ويكيبيديا الانجليزية، حيت فيها الروابط الرسمية
         for lang in ['en', 'ar', 'fr']:
             try:
                 url = f"https://{lang}.wikipedia.org/w/api.php?action=parse&page={urllib.parse.quote(clean)}&prop=externallinks&format=json"
@@ -195,7 +231,6 @@ def get_real_social_links(clean, wiki_title):
                 links = data.get("parse", {}).get("externallinks", [])
                 for l in links:
                     if "facebook.com/" in l and not fb_link and "search" not in l and "sharer" not in l:
-                        # ناخد غير الرابط نيشان ديال الصفحة، ماشي ديال البحث
                         if len(l) < 120 and "/posts/" not in l:
                             fb_link = l
                     if "instagram.com/" in l and not insta_link and "search" not in l:
@@ -274,12 +309,10 @@ def get_all_sources(query):
         info, wiki_link, wiki_title, clean, found = get_wiki_direct(clean)
     q = urllib.parse.quote(clean)
     video_link = get_youtube_direct(clean)
-    # روابط حقيقية من ويكيبيديا
     fb_real, insta_real, yt_real = get_real_social_links(clean, wiki_title)
     if yt_real:
         video_link = yt_real
 
-    # إلا ما لقيناش الرابط الحقيقي، نقول ليه بصراحة، ماشي نعطيه رابط ديال البحث
     if fb_real:
         fb_text = f"[ {fb_real} ]({fb_real})"
     else:
@@ -539,7 +572,7 @@ prompt_text_only = st.chat_input("كتب بأي لغة... ولا 'ولد ليا 
 
 if prompt_text_only:
     detected_lang = detect_language(prompt_text_only)
-    if any(word in prompt_text_only.lower() for word in ["ولد ليا", "generate", "draw", "صاوب ليا"]):
+    if any(word in prompt_text_only.lower() for word in ["ولد ليا", "ولدليا", "صاوب ليا", "صايب ليا", "رسم ليا", "generate", "draw"]):
         st.session_state.messages.append({"role": "user", "content": prompt_text_only})
         with st.chat_message("assistant"):
             image_bytes = generate_image(prompt_text_only)
