@@ -105,17 +105,21 @@ st.markdown("""
 .welcome p {color:#666;}
 .section-title {color:white; font-size:1.5rem; font-weight:bold; margin-top:1rem;}
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
-div.stButton > button {border-radius:999px !important; font-size:1.15rem; font-weight:bold;
-  padding:0.55rem 0.2rem; min-height:3rem; width:100%;}
-div[data-testid="stTextInput"] input {border-radius:999px !important; padding:0.85rem 1rem;
-  box-shadow:0 4px 20px rgba(0,0,0,0.25); font-size:1rem; min-height:3rem;}
+div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
 [data-testid="stAudio"] {display:none !important;}
-div[data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; gap:0.35rem !important;
-  align-items:center !important;}
-div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
-  min-width:0 !important; width:auto !important; flex:1 1 0 !important;}
-div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2) {
-  flex:5 1 0 !important;}
+/* الطابلو: دوائر صغار بحال الواتساب، والشاط متوسط في الوسط */
+.st-key-chatbar div[data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important;
+  gap:0.4rem !important; align-items:center !important;}
+.st-key-chatbar div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+  min-width:0 !important; width:auto !important; flex:0 0 auto !important;}
+.st-key-chatbar div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2) {
+  flex:1 1 auto !important;}
+.st-key-chatbar div.stButton > button {width:46px !important; height:46px !important;
+  min-height:46px !important; border-radius:50% !important; padding:0 !important;
+  font-size:1.15rem !important; line-height:1 !important;}
+.st-key-chatbar div[data-testid="stTextInput"] input {border-radius:999px !important;
+  height:46px !important; min-height:46px !important; padding:0 1rem !important;
+  box-shadow:0 4px 20px rgba(0,0,0,0.25); font-size:1rem;}
 .star-wrap {text-align:center; padding:3rem 0 1.5rem 0;}
 .star {display:inline-block; width:240px; height:240px;
   clip-path: polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);
@@ -244,7 +248,6 @@ def encode_image(image):
     data = image if isinstance(image, bytes) else image.getvalue()
     return base64.b64encode(data).decode()
 def boost_audio(raw, fmt="mp3"):
-    # صوت قوي ونقي: نوصلوه للحد المزيان بلا ما نفوتوه ويتشوش
     if not PYDUB_OK: return BytesIO(raw)
     try:
         seg = AudioSegment.from_file(BytesIO(raw), format=fmt)
@@ -543,20 +546,22 @@ if st.session_state.show_mic:
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
-c_plus, c_text, c_mic, c_call = st.columns([1, 5, 1, 1])
-with c_plus:
-    if st.button("＋", use_container_width=True):
-        st.session_state.show_plus = not st.session_state.show_plus; st.rerun()
-with c_text:
-    prompt = st.text_input("اسأل RAM Bot", placeholder="اسأل RAM Bot",
-                           label_visibility="collapsed", key=f"main_{st.session_state.chat_key}")
-with c_mic:
-    if st.button("🎤", use_container_width=True):
-        st.session_state.show_mic = not st.session_state.show_mic; st.rerun()
-with c_call:
-    if st.button("🔵", help="المكالمة |||", use_container_width=True, type="primary"):
-        st.session_state.call_mode = True
-        st.session_state.call_state = "listening"; st.rerun()
+# الطابلو: + دائرة صغيرة على اليمين | الشاط متوسط | الميكرو والمكالمة دوائر صغار على اليسار
+with st.container(key="chatbar"):
+    c_plus, c_text, c_mic, c_call = st.columns([1, 5, 1, 1])
+    with c_plus:
+        if st.button("＋"):
+            st.session_state.show_plus = not st.session_state.show_plus; st.rerun()
+    with c_text:
+        prompt = st.text_input("اسأل RAM Bot", placeholder="اسأل RAM Bot",
+                               label_visibility="collapsed", key=f"main_{st.session_state.chat_key}")
+    with c_mic:
+        if st.button("🎤"):
+            st.session_state.show_mic = not st.session_state.show_mic; st.rerun()
+    with c_call:
+        if st.button("🔵", help="المكالمة |||", type="primary"):
+            st.session_state.call_mode = True
+            st.session_state.call_state = "listening"; st.rerun()
 
 if prompt:
     st.session_state.chat_key += 1
