@@ -108,7 +108,6 @@ st.markdown("""
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
 [data-testid="stAudio"] {display:none !important;}
-/* الطابلو لتحت فوق Manage app، بلا مساحات، على قد التيليفون */
 .st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
 .st-key-chatbar {position:fixed !important; bottom:56px !important;
   left:8px !important; right:8px !important; width:calc(100vw - 16px) !important;
@@ -556,22 +555,25 @@ if st.session_state.show_mic:
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
+# الطابلو: + | الشاط | ➤ إرسال | الميكرو | المكالمة
 with st.container(key="chatbar"):
-    c_plus, c_text, c_mic, c_call = st.columns([1, 5, 1, 1])
+    c_plus, c_text, c_send, c_mic, c_call = st.columns([1, 5, 1, 1, 1])
     with c_plus:
         if st.button("＋"):
             st.session_state.show_plus = not st.session_state.show_plus; st.rerun()
     with c_text:
         prompt = st.text_input("اسأل RAM Bot", placeholder="اسأل RAM Bot",
                                label_visibility="collapsed", key=f"main_{st.session_state.chat_key}")
+    with c_send:
+        send_clicked = st.button("➤", type="primary")
     with c_mic:
         if st.button("🎤"):
             st.session_state.show_mic = not st.session_state.show_mic; st.rerun()
     with c_call:
-        if st.button("🔵", help="المكالمة |||", type="primary"):
+        if st.button("🔵", help="المكالمة |||"):
             st.session_state.call_mode = True
             st.session_state.call_state = "listening"; st.rerun()
 
-if prompt:
+if prompt and (send_clicked or True):
     st.session_state.chat_key += 1
     process(prompt); st.rerun()
