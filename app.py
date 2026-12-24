@@ -49,17 +49,24 @@ def auth_request(path, username, password):
     except Exception as e:
         return None, str(e)
 def load_conversations():
+    # كتتحمل مرة وحدة وكتبقى محفوظة، ماشي كل مرة
+    if st.session_state.get("conv_cache") is not None:
+        return st.session_state.conv_cache
     try:
         r = requests.get(f"{SUPABASE_URL}/rest/v1/conversations?select=id,title&order=created_at.desc",
                          headers=sb_headers(st.session_state.access_token), timeout=10)
-        return r.json() if r.status_code == 200 else []
-    except: return []
+        data = r.json() if r.status_code == 200 else []
+    except:
+        data = []
+    st.session_state.conv_cache = data
+    return data
 def create_conversation(title):
     try:
         r = requests.post(f"{SUPABASE_URL}/rest/v1/conversations",
             headers={**sb_headers(st.session_state.access_token), "Prefer": "return=representation"},
             json={"user_id": st.session_state.user_id, "title": title[:60]}, timeout=10)
         data = r.json()
+        st.session_state.conv_cache = None
         return data[0]["id"] if r.status_code in (200, 201) and data else None
     except: return None
 def load_messages(cid):
@@ -81,12 +88,13 @@ def delete_conversation(cid):
         requests.delete(f"{SUPABASE_URL}/rest/v1/conversations?id=eq.{cid}",
                         headers=sb_headers(st.session_state.access_token), timeout=10)
     except: pass
+    st.session_state.conv_cache = None
 
 # ---------- Session ----------
 for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_key": 0,
              "last_image": None, "last_audio_hash": None, "last_topic": "",
              "user_id": None, "username": None, "access_token": None,
-             "conversation_id": None, "auth_mode": None,
+             "conversation_id": None, "auth_mode": None, "conv_cache": None,
              "call_mode": False, "mic_muted": False, "call_state": "listening",
              "call_pcm": b"", "call_speech": False, "call_silence": 0,
              "call_rate": 48000, "call_last_reply": "", "call_audio": None,
@@ -108,7 +116,6 @@ st.markdown("""
 .section-title {color:white; font-size:1.5rem; font-weight:bold; margin-top:1rem;}
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
-/* نخبي بلاصة الاتصال STOP / SELECT DEVICE */
 div[data-testid="stCustomComponentV1"] {height:1px !important; min-height:1px !important;
   overflow:hidden !important; opacity:0 !important; margin:0 !important; padding:0 !important;}
 div[data-testid="stCustomComponentV1"] iframe {height:1px !important;}
@@ -195,33 +202,36 @@ if not st.session_state.user_id:
             st.session_state.auth_mode = None; st.rerun()
     st.stop()
 
-# ---------- Sidebar ----------
-with st.sidebar:
-    st.write(f"👤 **{st.session_state.username}**")
-    if st.button("➕ محادثة جديدة", use_container_width=True):
-        st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
-    st.divider()
-    for conv in load_conversations():
-        if st.button(f"💬 {conv['title']}", key=f"conv_{conv['id']}", use_container_width=True):
-            st.session_state.conversation_id = conv["id"]
-            st.session_state.messages = load_messages(conv["id"]); st.rerun()
-    st.divider()
-    if st.session_state.conversation_id and st.button("🗑️ مسح هاد المحادثة", use_container_width=True):
-        delete_conversation(st.session_state.conversation_id)
-        st.session_state.messages = []; st.session_state.conversation_id = None; st.rerun()
-    if st.button("🚪 خروج", use_container_width=True):
-        for k in ["user_id", "username", "access_token", "conversation_id"]:
-            st.session_state[k] = None
-        st.session_state.messages = []; st.session_state.call_mode = False; st.rerun()
+# ---------- Sidebar (ما كيتحملش في المكالمة) ----------
+if not st.session_state.call_mode:
+    with st.sidebar:
+        st.write(f"👤 **{st.session_state.username}**")
+        if st.button("➕ محادثة جديدة", use_container_width=True):
+            st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
+        st.divider()
+        for conv in load_conversations():
+            if st.button(f"💬 {conv['title']}", key=f"conv_{conv['id']}", use_container_width=True):
+                st.session_state.conversation_id = conv["id"]
+                st.session_state.messages = load_messages(conv["id"]); st.rerun()
+        st.divider()
+        if st.session_state.conversation_id and st.button("🗑️ مسح هاد المحادثة", use_container_width=True):
+            delete_conversation(st.session_state.conversation_id)
+            st.session_state.messages = []; st.session_state.conversation_id = None; st.rerun()
+        if st.button("🚪 خروج", use_container_width=True):
+            for k in ["user_id", "username", "access_token", "conversation_id"]:
+                st.session_state[k] = None
+            st.session_state.messages = []; st.session_state.call_mode = False
+            st.session_state.conv_cache = None; st.rerun()
 
-def add_message(role, content, image=None, audio=None):
-    if role == "user" and not st.session_state.conversation_id:
+def add_message(role, content, image=None, audio=None, save=True):
+    if save and role == "user" and not st.session_state.conversation_id:
         st.session_state.conversation_id = create_conversation(content)
     msg = {"role": role, "content": content}
     if image: msg["image"] = image
     if audio: msg["audio"] = audio
     st.session_state.messages.append(msg)
-    save_message(role, content)
+    if save:
+        save_message(role, content)
 
 # ---------- Helpers ----------
 IMAGE_TRIGGERS = ["ولد ليا","صاوب ليا","صايب ليا","دير ليا صورة","دير ليا تصويرة","رسم ليا","ارسم ليا","بغيت صورة","بغيت تصويرة","عطيني صورة","عطيني تصويرة","اصنع صورة","أنشئ صورة","ارسم","صورة ديال","تصويرة ديال","bghit tsawra","bghit soura","dessine","generate an image","create an image","draw","image of","picture of","dibuja","zeichne","disegna"]
@@ -233,7 +243,7 @@ def need_generate_image(text):
     try:
         r = client.chat.completions.create(messages=[
             {"role": "system", "content": "Is the user asking to create/generate/draw an image? Reply YES or NO."},
-            {"role": "user", "content": text}], model="openai/gpt-oss-120b", temperature=0, max_tokens=5)
+            {"role": "user", "content": text}], model="llama-3.1-8b-instant", temperature=0, max_tokens=5)
         return r.choices[0].message.content.strip().upper().startswith("YES")
     except: return False
 def get_today_info():
@@ -280,7 +290,7 @@ def boost_audio(raw, fmt="mp3"):
         return out
     except:
         return BytesIO(raw)
-def text_to_speech(text, lang):
+def text_to_speech(text, lang, fast=False):
     try:
         clean = re.sub(r'https?://\S+', ' ', text)
         clean = re.sub(r'\[.*?\]\(.*?\)', ' ', clean)
@@ -288,25 +298,27 @@ def text_to_speech(text, lang):
         clean = re.sub(r'[^\w\s.,!؟?،\u0600-\u06FF]', ' ', clean)
         clean = re.sub(r'\s+', ' ', clean).strip()[:500]
         if not clean: return None
-        try:
-            if lang == 'ar':
-                model, voice = "canopylabs/orpheus-arabic-saudi", "fahad"
-            elif lang == 'en':
-                model, voice = "canopylabs/orpheus-v1-english", "troy"
-            else:
-                model, voice = None, None
-            if model:
-                r = client.audio.speech.create(model=model, voice=voice,
-                                               input=clean[:400], response_format="wav")
-                return boost_audio(r.read(), fmt="wav")
-        except:
-            pass
+        if not fast:
+            try:
+                if lang == 'ar':
+                    model, voice = "canopylabs/orpheus-arabic-saudi", "fahad"
+                elif lang == 'en':
+                    model, voice = "canopylabs/orpheus-v1-english", "troy"
+                else:
+                    model, voice = None, None
+                if model:
+                    r = client.audio.speech.create(model=model, voice=voice,
+                                                   input=clean[:400], response_format="wav")
+                    return boost_audio(r.read(), fmt="wav")
+            except:
+                pass
+        # الصوت الخفيف السريع للمكالمة
         full = BytesIO()
         for i in range(0, len(clean), 180):
             fp = BytesIO()
             gTTS(text=clean[i:i+180], lang=lang).write_to_fp(fp)
             full.write(fp.getvalue())
-        return boost_audio(full.getvalue(), fmt="mp3")
+        return BytesIO(full.getvalue()) if fast else boost_audio(full.getvalue(), fmt="mp3")
     except: return None
 def speech_to_text(audio_bytes):
     with sr.AudioFile(audio_bytes) as source:
@@ -387,10 +399,15 @@ def get_all_sources(query):
     return sources, info, found, clean
 def get_text_messages():
     return [{"role": m["role"], "content": m["content"]} for m in st.session_state.messages]
-def call_groq(messages, is_image=False):
-    model = "meta-llama/llama-4-scout-17b-16e-instruct" if is_image else "openai/gpt-oss-120b"
+def call_groq(messages, is_image=False, fast=False):
+    if is_image:
+        model, max_tokens = "meta-llama/llama-4-scout-17b-16e-instruct", 2048
+    elif fast:
+        model, max_tokens = "llama-3.1-8b-instant", 120
+    else:
+        model, max_tokens = "openai/gpt-oss-120b", 2048
     try:
-        r = client.chat.completions.create(messages=messages, model=model, temperature=0.7, max_tokens=2048)
+        r = client.chat.completions.create(messages=messages, model=model, temperature=0.7, max_tokens=max_tokens)
         return r.choices[0].message.content, None
     except Exception as e:
         return None, str(e)
@@ -425,8 +442,8 @@ def answer(text, image=None, short=False):
         response, error = call_groq(messages)
         base = f"التعريف ديال {clean}:\n\n{info}" if error else f"التعريف ديال {clean}:\n\n{info}\n\n{response}"
         return base + sources, None
-    messages = [{"role": "system", "content": get_system_prompt(today_str, short=short)}] + get_text_messages()[-10:]
-    response, error = call_groq(messages)
+    messages = [{"role": "system", "content": get_system_prompt(today_str, short=short)}] + get_text_messages()[-6:]
+    response, error = call_groq(messages, fast=short)
     if error: return f"🚨 خطأ: {error}", None
     if not short and has(text, ["ما فهمتش","مافهمتش","فيديو","video","وريني","كيفاش","شرح"]):
         response += f"\n\n🎥 **فيديو نيشان:**\n{get_youtube_direct(text)}"
@@ -446,7 +463,7 @@ def process(text, image=None):
         if audio_bytes: st.audio(audio_bytes, format="audio/mp3")
     add_message("assistant", response, image=img, audio=audio_bytes)
 
-# ---------- Call mode مباشرة ⭐🌊 ----------
+# ---------- Call mode خفيفة ⭐🌊 ----------
 def pcm_to_wav(pcm, rate):
     buf = BytesIO()
     with wave.open(buf, "wb") as w:
@@ -457,11 +474,11 @@ def transcribe_call(pcm, rate):
     try:
         wav.name = "call.wav"
         r = client.audio.transcriptions.create(file=wav, model="whisper-large-v3-turbo",
-            prompt="Moroccan Darija Arabic speech. السلام عليكم، لاباس، شنو خبارك، بغيت، واخا، صافي")
+            language="ar",
+            prompt="Moroccan Darija. السلام عليكم، لاباس، شنو خبارك، بغيت، واخا، صافي، الطقس غدا")
         return r.text.strip()
     except:
-        try: return speech_to_text(pcm_to_wav(pcm, rate))
-        except: return ""
+        return ""
 
 if st.session_state.call_mode:
     muted = st.session_state.mic_muted
@@ -494,7 +511,9 @@ if st.session_state.call_mode:
         "iceTransportPolicy": "all"}
     try:
         ctx = webrtc_streamer(key="ram-call", mode=WebRtcMode.SENDONLY,
-            media_stream_constraints={"audio": True, "video": False},
+            media_stream_constraints={"audio": {"echoCancellation": True,
+                                                "noiseSuppression": True,
+                                                "autoGainControl": True}, "video": False},
             rtc_configuration=rtc_config, audio_receiver_size=256,
             desired_playing_state=True)
     except TypeError:
@@ -505,7 +524,7 @@ if st.session_state.call_mode:
         audio_bytes = st.session_state.call_audio
         st.session_state.call_audio = None
         st.audio(audio_bytes, format="audio/mp3", autoplay=True)
-        time.sleep(min(max(len(audio_bytes) / 24000, 1.5), 20))
+        time.sleep(min(max(len(audio_bytes) / 16000, 1.2), 15))
         st.session_state.call_state = "listening"
         st.session_state.call_pcm = b""
         st.session_state.call_speech = False
@@ -516,14 +535,14 @@ if st.session_state.call_mode:
         if st.session_state.call_drain:
             try:
                 while True:
-                    old = ctx.audio_receiver.get_frames(timeout=0.2)
+                    old = ctx.audio_receiver.get_frames(timeout=0.15)
                     if not old: break
             except:
                 pass
             st.session_state.call_drain = False
             st.session_state.call_pcm = b""
             st.rerun()
-        try: frames = ctx.audio_receiver.get_frames(timeout=0.5)
+        try: frames = ctx.audio_receiver.get_frames(timeout=0.3)
         except: frames = []
         for frame in frames:
             try:
@@ -531,24 +550,24 @@ if st.session_state.call_mode:
                 if arr.ndim > 1: arr = arr[0]
                 arr = (arr * 32767).astype("int16") if arr.dtype.name in ("float32","float64") else arr.astype("int16")
                 rms = float((arr.astype("float64") ** 2).mean() ** 0.5) if len(arr) else 0
-                if rms > 350:
+                if rms > 300:
                     st.session_state.call_speech = True; st.session_state.call_silence = 0
                     st.session_state.call_pcm += arr.tobytes()
                 elif st.session_state.call_speech:
                     st.session_state.call_silence += 1
                     st.session_state.call_pcm += arr.tobytes()
             except: continue
-        if st.session_state.call_speech and st.session_state.call_silence >= 6:
+        if st.session_state.call_speech and st.session_state.call_silence >= 5:
             pcm, rate = st.session_state.call_pcm, st.session_state.call_rate
             st.session_state.call_pcm = b""; st.session_state.call_speech = False; st.session_state.call_silence = 0
             user_text = transcribe_call(pcm, rate)
             if user_text and user_text != st.session_state.call_last_heard:
                 st.session_state.call_last_heard = user_text
-                add_message("user", user_text)
+                add_message("user", user_text, save=False)
                 response, img = answer(user_text, short=True)
-                add_message("assistant", response, image=img)
+                add_message("assistant", response, image=img, save=False)
                 st.session_state.call_last_reply = response
-                audio = text_to_speech(response, detect_language(user_text))
+                audio = text_to_speech(response, detect_language(user_text), fast=True)
                 if audio:
                     st.session_state.call_audio = audio.getvalue()
                     st.session_state.call_state = "speaking"
