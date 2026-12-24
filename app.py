@@ -38,10 +38,16 @@ recognizer = sr.Recognizer()
 def sb_headers(token=None):
     return {"apikey": SUPABASE_KEY, "Authorization": f"Bearer {token or SUPABASE_KEY}", "Content-Type": "application/json"}
 
-def auth_request(path, email, password):
+def username_to_email(username):
+    return f"{username.strip().lower()}@rambot.app"
+
+def valid_username(username):
+    return re.fullmatch(r"[a-zA-Z0-9_]{3,20}", username.strip()) is not None
+
+def auth_request(path, username, password):
     try:
         r = requests.post(f"{SUPABASE_URL}/auth/v1/{path}", headers=sb_headers(),
-                          json={"email": email.strip(), "password": password}, timeout=10)
+                          json={"email": username_to_email(username), "password": password}, timeout=10)
         data = r.json()
         if r.status_code >= 400:
             return None, data.get("msg") or data.get("message") or data.get("error_description") or "وقع خطأ"
@@ -96,7 +102,8 @@ def delete_conversation(cid):
 # ---------- Session ----------
 for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_key": 0,
              "last_image": None, "last_audio_hash": None, "last_topic": "",
-             "user_id": None, "user_email": None, "access_token": None, "conversation_id": None}.items():
+             "user_id": None, "username": None, "access_token": None,
+             "conversation_id": None, "auth_mode": None}.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
@@ -105,46 +112,75 @@ st.markdown("""
 .stApp {background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);}
 .card {background: white; padding: 2rem; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); margin-bottom: 1rem; text-align: center;}
 .card h1 {color: #667eea; margin: 0; font-size: 2.2rem;}
+.welcome {background: white; padding: 2.5rem 2rem; border-radius: 25px; box-shadow: 0 15px 40px rgba(0,0,0,0.35); margin: 1rem 0; text-align: center;}
+.welcome .hello {font-size: 3rem; margin: 0;}
+.welcome h2 {color: #667eea; font-size: 2.4rem; margin: 0.3rem 0;}
+.welcome h3 {color: #764ba2; font-size: 1.6rem; margin: 0; letter-spacing: 2px;}
+.welcome p {color: #666; font-size: 1.05rem;}
 .section-title {color: white; font-size: 1.5rem; font-weight: bold; margin-top: 1rem;}
 .footer {text-align: center; color: white; font-size: 1.1rem; margin: 1rem 0; font-weight: bold;}
+div.stButton > button {border-radius: 15px; font-size: 1.2rem; font-weight: bold; padding: 0.7rem;}
 </style>
 <div class="card"><h1>🤖 RAM Bot v4.0 ⚡ AI</h1><p><b>المطور:</b> رضا مالكي</p></div>
 """, unsafe_allow_html=True)
 
 # ---------- Login ----------
 if not st.session_state.user_id:
-    tab1, tab2 = st.tabs(["🔑 تسجيل الدخول", "✨ صايب حساب"])
-    with tab1:
-        email = st.text_input("الإيميل", key="login_email")
-        password = st.text_input("كلمة السر", type="password", key="login_pass")
-        if st.button("دخل", use_container_width=True):
-            data, err = auth_request("token?grant_type=password", email, password)
-            if err:
-                st.error("❌ الإيميل ولا كلمة السر غلط")
+    st.markdown("""
+    <div class="welcome">
+        <p class="hello">👋</p>
+        <h2>مرحبا بيك</h2>
+        <h3>HELLO</h3>
+        <p>دخل لحسابك باش تكمل المحادثات ديالك، ولا صايب حساب جديد في ثواني ✨</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if st.session_state.auth_mode is None:
+        if st.button("🔑 تسجيل الدخول", use_container_width=True, type="primary"):
+            st.session_state.auth_mode = "login"
+            st.rerun()
+        if st.button("✨ صايب حساب جديد", use_container_width=True):
+            st.session_state.auth_mode = "signup"
+            st.rerun()
+    else:
+        is_login = st.session_state.auth_mode == "login"
+        st.markdown(f'<p class="section-title">{"🔑 تسجيل الدخول" if is_login else "✨ صايب حساب جديد"}</p>',
+                    unsafe_allow_html=True)
+        username = st.text_input("👤 اسم المستخدم", placeholder="مثلا: reda_2026",
+                                 help="حروف إنجليزية وأرقام و _ فقط، من 3 حتى 20")
+        password = st.text_input("🔒 كلمة السر", type="password", placeholder="6 حروف على الأقل")
+        if st.button("دخل 🚀" if is_login else "صايب الحساب 🚀", use_container_width=True, type="primary"):
+            if not valid_username(username):
+                st.error("❌ اسم المستخدم خاصو يكون حروف إنجليزية وأرقام و _ فقط، من 3 حتى 20")
+            elif len(password) < 6:
+                st.error("❌ كلمة السر خاصها 6 حروف على الأقل")
             else:
-                st.session_state.access_token = data["access_token"]
-                st.session_state.user_id = data["user"]["id"]
-                st.session_state.user_email = data["user"]["email"]
-                st.rerun()
-    with tab2:
-        email2 = st.text_input("الإيميل", key="signup_email")
-        password2 = st.text_input("كلمة السر (6 حروف على الأقل)", type="password", key="signup_pass")
-        if st.button("صايب الحساب", use_container_width=True):
-            data, err = auth_request("signup", email2, password2)
-            if err:
-                st.error(f"❌ {err}")
-            elif data.get("access_token"):
-                st.session_state.access_token = data["access_token"]
-                st.session_state.user_id = data["user"]["id"]
-                st.session_state.user_email = data["user"]["email"]
-                st.rerun()
-            else:
-                st.success("✅ تصايب الحساب، دابا دخل من تسجيل الدخول")
+                path = "token?grant_type=password" if is_login else "signup"
+                data, err = auth_request(path, username, password)
+                if err:
+                    if is_login:
+                        st.error("❌ اسم المستخدم ولا كلمة السر غلط")
+                    elif "already" in err.lower() or "registered" in err.lower():
+                        st.error("❌ هاد اسم المستخدم مأخوذ، جرب واحد آخر")
+                    else:
+                        st.error(f"❌ {err}")
+                elif data.get("access_token"):
+                    st.session_state.access_token = data["access_token"]
+                    st.session_state.user_id = data["user"]["id"]
+                    st.session_state.username = username.strip().lower()
+                    st.session_state.auth_mode = None
+                    st.rerun()
+                else:
+                    st.success("✅ تصايب الحساب، دابا دخل من تسجيل الدخول")
+                    st.session_state.auth_mode = "login"
+        if st.button("⬅️ رجوع", use_container_width=True):
+            st.session_state.auth_mode = None
+            st.rerun()
     st.stop()
 
 # ---------- Sidebar ----------
 with st.sidebar:
-    st.write(f"👤 {st.session_state.user_email}")
+    st.write(f"👤 **{st.session_state.username}**")
     if st.button("➕ محادثة جديدة", use_container_width=True):
         st.session_state.messages = []
         st.session_state.conversation_id = None
@@ -163,8 +199,9 @@ with st.sidebar:
         st.session_state.conversation_id = None
         st.rerun()
     if st.button("🚪 خروج", use_container_width=True):
-        for k in ["user_id", "user_email", "access_token", "conversation_id", "messages"]:
-            st.session_state[k] = None if k != "messages" else []
+        for k in ["user_id", "username", "access_token", "conversation_id"]:
+            st.session_state[k] = None
+        st.session_state.messages = []
         st.rerun()
 
 def add_message(role, content, image=None, audio=None):
@@ -227,6 +264,7 @@ def get_system_prompt(today_str):
     return f"""نتا RAM Bot v4.0، مساعد ذكي و صاحب، بحال Meta AI.
 المطور ديالك هو رضا مالكي، هو اللي صاوبك.
 اليوما هو {today_str}، في المغرب.
+المستخدم اللي كيهضر معاك سميتو {st.session_state.username}.
 جاوب على قد السؤال نيشان، قرا الرسالة مزيان، وهضر باللغة اللي هضر بيها المستخدم.
 إلا طلب التعريف عطيه التعريف هو الأول، وإلا طلب الروابط عطيه الروابط الحقيقية.
 كون طبيعي، حنين، وذكي."""
@@ -395,7 +433,6 @@ def call_groq(messages, is_image=False):
         return None, str(e)
 
 def answer(text, image=None):
-    """Returns (response_text, image_bytes_or_None)"""
     now, today_str, today_short = get_today_info()
     if not image and need_generate_image(text):
         img = generate_image(text)
@@ -468,6 +505,7 @@ uploaded_file = st.file_uploader("Upload", type=["png","jpg","jpeg"], label_visi
 st.caption("200MB per file • PNG, JPG")
 if uploaded_file:
     st.session_state.uploaded_image = uploaded_file
+    st.session_state.last_image = uploaded_file
     st.image(uploaded_file, width=200)
 
 st.markdown('<p class="section-title">🎤 هضر</p>', unsafe_allow_html=True)
@@ -482,14 +520,26 @@ if audio_value:
             process(user_text)
             st.rerun()
 
+st.button("🗑️ مسح المحادثة", key=f"clear_{st.session_state.chat_key}",
+          on_click=lambda: st.session_state.update(messages=[], conversation_id=None, last_topic=""))
+
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
-prompt = st.chat_input("كتب بأي لغة... ولا 'ولد ليا صورة'... ولا سول على الصورة اللي طلعتي",
-                       key=f"chat_main_{st.session_state.chat_key}")
-if prompt:
-    image_to_use = st.session_state.uploaded_image
-    process(prompt, image=image_to_use)
+# الخانة اللولة: التعليق على الصورة
+prompt_image_question = st.chat_input("سول على الصورة...", key=f"chat_img_{st.session_state.chat_key}")
+if prompt_image_question:
+    image_to_use = st.session_state.uploaded_image if st.session_state.uploaded_image else st.session_state.last_image
     if image_to_use:
+        process(prompt_image_question, image=image_to_use)
         st.session_state.uploaded_image = None
         st.session_state.uploader_key += 1
+        st.session_state.chat_key += 1
+        st.rerun()
+    else:
+        st.warning("⚠️ رفع صورة الأول ولا سول على آخر صورة تولدات")
+
+# الخانة التانية: الرسائل العادية
+prompt_text_only = st.chat_input("كتب بأي لغة... ولا 'ولد ليا صورة'", key=f"chat_main_{st.session_state.chat_key}")
+if prompt_text_only:
+    process(prompt_text_only)
     st.rerun()
