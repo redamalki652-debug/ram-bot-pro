@@ -2,7 +2,7 @@ streamlit
 groq
 requests
 gTTS
-langdetect
 SpeechRecognition
+langdetect
 pydub
-streamlit-webrtc
+streamlit-cookies-controller
