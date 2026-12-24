@@ -1,6 +1,6 @@
 import streamlit as st
 from groq import Groq
-import base64, requests, urllib.parse, hashlib, re, random, time, wave
+import base64, requests, urllib.parse, hashlib, re, random, time
 from gtts import gTTS
 from io import BytesIO
 import speech_recognition as sr
@@ -11,11 +11,6 @@ try:
     from zoneinfo import ZoneInfo
 except:
     ZoneInfo = None
-try:
-    from streamlit_webrtc import webrtc_streamer, WebRtcMode
-    WEBRTC_OK = True
-except:
-    WEBRTC_OK = False
 try:
     from pydub import AudioSegment
     PYDUB_OK = True
@@ -94,11 +89,7 @@ for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_ke
              "last_image": None, "last_audio_hash": None, "last_topic": "",
              "user_id": None, "username": None, "access_token": None,
              "conversation_id": None, "auth_mode": None, "conv_cache": None,
-             "call_mode": False, "mic_muted": False, "call_state": "listening",
-             "call_pcm": b"", "call_speech": False, "call_silence": 0,
-             "call_rate": 48000, "call_last_reply": "", "call_audio": None,
-             "call_last_heard": "", "call_drain": False,
-             "speaking_until": 0, "show_plus": False, "show_mic": False}.items():
+             "show_plus": False, "show_mic": False}.items():
     if k not in st.session_state: st.session_state[k] = v
 
 st.markdown("""
@@ -128,36 +119,19 @@ div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-we
 .st-key-chatbar [data-testid="stHorizontalBlock"] > div {
   min-width:0 !important; width:40px !important; max-width:40px !important;
   flex:0 0 40px !important; padding:0 !important;}
-.st-key-chatbar [data-testid="stHorizontalBlock"] > div:nth-child(3) {
+.st-key-chatbar [data-testid="stHorizontalBlock"] > div:nth-child(2) {
   width:auto !important; max-width:none !important; flex:1 1 0 !important;}
 .st-key-chatbar div.stButton > button {width:40px !important; height:40px !important;
   min-height:40px !important; min-width:40px !important; border-radius:50% !important;
   padding:0 !important; font-size:1.05rem !important; line-height:1 !important;
   background:transparent !important; border:none !important; color:#111 !important;
   box-shadow:none !important;}
-.st-key-chatbar div.stButton > button[kind="primary"] {
-  background:#2563eb !important; color:white !important;}
 .st-key-chatbar [data-testid="stTextInput"], .st-key-chatbar [data-testid="stTextInput"] > div {
   width:100% !important; min-width:0 !important; background:transparent !important;}
 .st-key-chatbar [data-testid="stTextInput"] input {border:none !important;
   background:transparent !important; box-shadow:none !important;
   height:40px !important; min-height:40px !important; padding:0 0.5rem !important;
   font-size:0.95rem; width:100% !important; color:#111 !important;}
-.star-wrap {text-align:center; padding:3rem 0 1.5rem 0;}
-.star {display:inline-block; width:240px; height:240px;
-  clip-path: polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);
-  background: linear-gradient(160deg,#0b4f9e 0%,#1e6fd9 28%,#7fc4ff 48%,#ffffff 56%,#a8d4ff 70%,#0b4f9e 100%);
-  background-size:220% 220%;
-  animation: sea 5s ease-in-out infinite, pulse 1.6s ease-in-out infinite;
-  filter: drop-shadow(0 12px 30px rgba(11,79,158,0.45));}
-.star-speaking {animation: sea 2s ease-in-out infinite, pulse 0.8s ease-in-out infinite;}
-.star-thinking {animation: sea 1.2s linear infinite, pulse 0.6s ease-in-out infinite;}
-.star-muted {filter:grayscale(1) opacity(0.4); animation:none; transform:scale(0.8);}
-@keyframes sea {0%{background-position:0% 20%}50%{background-position:100% 80%}100%{background-position:0% 20%}}
-@keyframes pulse {0%{transform:scale(1)}50%{transform:scale(1.08)}100%{transform:scale(1)}}
-.call-status {color:white; text-align:center; font-size:1.3rem; font-weight:bold;}
-.call-reply {color:white; text-align:center; font-size:1.1rem; padding:0 1rem;}
-.call-heard {color:#dbeafe; text-align:center; font-size:1rem;}
 </style>
 <div class="card"><h1>⭐ RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>
 """, unsafe_allow_html=True)
@@ -199,35 +173,33 @@ if not st.session_state.user_id:
             st.session_state.auth_mode = None; st.rerun()
     st.stop()
 
-if not st.session_state.call_mode:
-    with st.sidebar:
-        st.write(f"👤 **{st.session_state.username}**")
-        if st.button("➕ محادثة جديدة", use_container_width=True):
-            st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
-        st.divider()
-        for conv in load_conversations():
-            if st.button(f"💬 {conv['title']}", key=f"conv_{conv['id']}", use_container_width=True):
-                st.session_state.conversation_id = conv["id"]
-                st.session_state.messages = load_messages(conv["id"]); st.rerun()
-        st.divider()
-        if st.session_state.conversation_id and st.button("🗑️ مسح هاد المحادثة", use_container_width=True):
-            delete_conversation(st.session_state.conversation_id)
-            st.session_state.messages = []; st.session_state.conversation_id = None; st.rerun()
-        if st.button("🚪 خروج", use_container_width=True):
-            for k in ["user_id", "username", "access_token", "conversation_id"]:
-                st.session_state[k] = None
-            st.session_state.messages = []; st.session_state.call_mode = False
-            st.session_state.conv_cache = None; st.rerun()
+# ---------- Sidebar ----------
+with st.sidebar:
+    st.write(f"👤 **{st.session_state.username}**")
+    if st.button("➕ محادثة جديدة", use_container_width=True):
+        st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
+    st.divider()
+    for conv in load_conversations():
+        if st.button(f"💬 {conv['title']}", key=f"conv_{conv['id']}", use_container_width=True):
+            st.session_state.conversation_id = conv["id"]
+            st.session_state.messages = load_messages(conv["id"]); st.rerun()
+    st.divider()
+    if st.session_state.conversation_id and st.button("🗑️ مسح هاد المحادثة", use_container_width=True):
+        delete_conversation(st.session_state.conversation_id)
+        st.session_state.messages = []; st.session_state.conversation_id = None; st.rerun()
+    if st.button("🚪 خروج", use_container_width=True):
+        for k in ["user_id", "username", "access_token", "conversation_id"]:
+            st.session_state[k] = None
+        st.session_state.messages = []; st.session_state.conv_cache = None; st.rerun()
 
-def add_message(role, content, image=None, audio=None, save=True):
-    if save and role == "user" and not st.session_state.conversation_id:
+def add_message(role, content, image=None, audio=None):
+    if role == "user" and not st.session_state.conversation_id:
         st.session_state.conversation_id = create_conversation(content)
     msg = {"role": role, "content": content}
     if image: msg["image"] = image
     if audio: msg["audio"] = audio
     st.session_state.messages.append(msg)
-    if save:
-        save_message(role, content)
+    save_message(role, content)
 
 # ---------- Helpers ----------
 IMAGE_TRIGGERS = ["ولد ليا","صاوب ليا","صايب ليا","دير ليا صورة","دير ليا تصويرة","رسم ليا","ارسم ليا","بغيت صورة","بغيت تصويرة","عطيني صورة","عطيني تصويرة","اصنع صورة","أنشئ صورة","ارسم","صورة ديال","تصويرة ديال","bghit tsawra","bghit soura","dessine","generate an image","create an image","draw","image of","picture of","dibuja","zeichne","disegna"]
@@ -260,13 +232,10 @@ def get_latest_news(query):
             if items: return "\n\n".join(items)
         except: continue
     return None
-def get_system_prompt(today_str, short=False):
-    base = (f"نتا RAM Bot v1.0، مساعد ذكي و صاحب. المطور ديالك هو رضا مالكي، وهادا أول إصدار ديالك. "
+def get_system_prompt(today_str):
+    return (f"نتا RAM Bot v1.0، مساعد ذكي و صاحب. المطور ديالك هو رضا مالكي، وهادا أول إصدار ديالك. "
             f"اليوما هو {today_str} في المغرب. المستخدم سميتو {st.session_state.username}. "
             "جاوب على قد السؤال، وهضر باللغة اللي هضر بيها المستخدم. كون طبيعي وحنين وذكي.")
-    if short:
-        base += " نتا في مكالمة مباشرة: جاوب قصير بزاف، جملة ولا جوج، بلا روابط بلا لائحة."
-    return base
 def detect_language(text):
     try:
         lang = detect(text)
@@ -286,7 +255,7 @@ def boost_audio(raw, fmt="mp3"):
         return out
     except:
         return BytesIO(raw)
-def text_to_speech(text, lang, fast=False):
+def text_to_speech(text, lang):
     try:
         clean = re.sub(r'https?://\S+', ' ', text)
         clean = re.sub(r'\[.*?\]\(.*?\)', ' ', clean)
@@ -294,26 +263,25 @@ def text_to_speech(text, lang, fast=False):
         clean = re.sub(r'[^\w\s.,!؟?،\u0600-\u06FF]', ' ', clean)
         clean = re.sub(r'\s+', ' ', clean).strip()[:500]
         if not clean: return None
-        if not fast:
-            try:
-                if lang == 'ar':
-                    model, voice = "canopylabs/orpheus-arabic-saudi", "fahad"
-                elif lang == 'en':
-                    model, voice = "canopylabs/orpheus-v1-english", "troy"
-                else:
-                    model, voice = None, None
-                if model:
-                    r = client.audio.speech.create(model=model, voice=voice,
-                                                   input=clean[:400], response_format="wav")
-                    return boost_audio(r.read(), fmt="wav")
-            except:
-                pass
+        try:
+            if lang == 'ar':
+                model, voice = "canopylabs/orpheus-arabic-saudi", "fahad"
+            elif lang == 'en':
+                model, voice = "canopylabs/orpheus-v1-english", "troy"
+            else:
+                model, voice = None, None
+            if model:
+                r = client.audio.speech.create(model=model, voice=voice,
+                                               input=clean[:400], response_format="wav")
+                return boost_audio(r.read(), fmt="wav")
+        except:
+            pass
         full = BytesIO()
         for i in range(0, len(clean), 180):
             fp = BytesIO()
             gTTS(text=clean[i:i+180], lang=lang).write_to_fp(fp)
             full.write(fp.getvalue())
-        return BytesIO(full.getvalue()) if fast else boost_audio(full.getvalue(), fmt="mp3")
+        return boost_audio(full.getvalue(), fmt="mp3")
     except: return None
 def speech_to_text(audio_bytes):
     with sr.AudioFile(audio_bytes) as source:
@@ -394,24 +362,16 @@ def get_all_sources(query):
     return sources, info, found, clean
 def get_text_messages():
     return [{"role": m["role"], "content": m["content"]} for m in st.session_state.messages]
-def call_groq(messages, is_image=False, fast=False):
-    if is_image:
-        models, max_tokens = ["meta-llama/llama-4-scout-17b-16e-instruct"], 2048
-    elif fast:
-        models, max_tokens = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"], 150
-    else:
-        models, max_tokens = ["openai/gpt-oss-120b"], 2048
-    last_error = None
-    for model in models:
-        try:
-            r = client.chat.completions.create(messages=messages, model=model, temperature=0.7, max_tokens=max_tokens)
-            return r.choices[0].message.content, None
-        except Exception as e:
-            last_error = str(e); continue
-    return None, last_error
-def answer(text, image=None, short=False):
+def call_groq(messages, is_image=False):
+    model = "meta-llama/llama-4-scout-17b-16e-instruct" if is_image else "openai/gpt-oss-120b"
+    try:
+        r = client.chat.completions.create(messages=messages, model=model, temperature=0.7, max_tokens=2048)
+        return r.choices[0].message.content, None
+    except Exception as e:
+        return None, str(e)
+def answer(text, image=None):
     today_str, today_short = get_today_info()
-    if not image and not short and need_generate_image(text):
+    if not image and need_generate_image(text):
         img = generate_image(text)
         return ("تفضل الصورة 🎨", img) if isinstance(img, bytes) else (f"خطأ: {img}", None)
     if has(text, ["انا هو المطور","انا المطور","انا اللي صاوبتك","انا رضا"]):
@@ -420,10 +380,10 @@ def answer(text, image=None, short=False):
         return "واخا، ورك على + وطلعها ليا 📸", None
     if has(text, ["شحال ليوما","شحال اليوم","شنو اليوم","اشمن نهار","تاريخ اليوم","what day","what date"]):
         return f"اليوما هو {today_str}، يعني {today_short}.", None
-    if not short and has(text, ["اخبار","أخبار","شنو واقع","شنو طاري","شنو جديد","news"]):
+    if has(text, ["اخبار","أخبار","شنو واقع","شنو طاري","شنو جديد","news"]):
         news = get_latest_news(text)
         return (f"هاهي الأخبار ديال اليوما {today_str}:\n\n{news}" if news else "ما لقيتش أخبار جديدة دابا."), None
-    if not short and has(text, ["عطيني كاع الروابط","عطيني الروابط","كاع الروابط","بغيت الروابط"]):
+    if has(text, ["عطيني كاع الروابط","عطيني الروابط","كاع الروابط","بغيت الروابط"]):
         sources, info, found, clean = get_all_sources(text)
         return (f"هاهما كاع الروابط الحقيقية ديال {clean}:\n{sources}" if clean else "روابط ديال من؟ 😄"), None
     if image:
@@ -432,7 +392,7 @@ def answer(text, image=None, short=False):
         messages = [{"role": "system", "content": get_system_prompt(today_str)}] + get_text_messages() + [{"role": "user", "content": content}]
         response, error = call_groq(messages, is_image=True)
         return (f"🚨 خطأ: {error}" if error else response), None
-    if not short and has(text, ["شكون","من هو","واش كتعرف","تعريف","who is","عطيني التعريف"]):
+    if has(text, ["شكون","من هو","واش كتعرف","تعريف","who is","عطيني التعريف"]):
         sources, info, found, clean = get_all_sources(text)
         if not found:
             return f"قلبت على '{clean}' وما لقيتش شي شخصية مشهورة بهاد الاسم. تأكد من الاسم.", None
@@ -440,10 +400,10 @@ def answer(text, image=None, short=False):
         response, error = call_groq(messages)
         base = f"التعريف ديال {clean}:\n\n{info}" if error else f"التعريف ديال {clean}:\n\n{info}\n\n{response}"
         return base + sources, None
-    messages = [{"role": "system", "content": get_system_prompt(today_str, short=short)}] + get_text_messages()[-6:]
-    response, error = call_groq(messages, fast=short)
+    messages = [{"role": "system", "content": get_system_prompt(today_str)}] + get_text_messages()
+    response, error = call_groq(messages)
     if error: return f"🚨 خطأ: {error}", None
-    if not short and has(text, ["ما فهمتش","مافهمتش","فيديو","video","وريني","كيفاش","شرح"]):
+    if has(text, ["ما فهمتش","مافهمتش","فيديو","video","وريني","كيفاش","شرح"]):
         response += f"\n\n🎥 **فيديو نيشان:**\n{get_youtube_direct(text)}"
     return response, None
 def process(text, image=None):
@@ -460,123 +420,6 @@ def process(text, image=None):
         audio_bytes = audio.getvalue() if audio else None
         if audio_bytes: st.audio(audio_bytes, format="audio/mp3")
     add_message("assistant", response, image=img, audio=audio_bytes)
-
-# ---------- Call mode ⭐🌊 ----------
-HALLUCINATIONS = ["اشتركوا في القناة", "اشترك في القناة", "لا تنسوا الاشتراك",
-                  "شكرا للمشاهدة", "thanks for watching", "subscribe"]
-def pcm_to_wav(pcm, rate):
-    buf = BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(pcm)
-    buf.seek(0); return buf
-def transcribe_call(pcm, rate):
-    wav = pcm_to_wav(pcm, rate)
-    try:
-        wav.name = "call.wav"
-        r = client.audio.transcriptions.create(file=wav, model="whisper-large-v3-turbo",
-            prompt="Moroccan Darija. السلام عليكم، لاباس، شنو خبارك، بغيت، واخا، صافي، الطقس غدا")
-        text = r.text.strip()
-    except:
-        try: text = speech_to_text(pcm_to_wav(pcm, rate))
-        except: text = ""
-    if any(h in text.lower() for h in HALLUCINATIONS):
-        return ""
-    return text
-
-if st.session_state.call_mode:
-    muted = st.session_state.mic_muted
-    state = "muted" if muted else st.session_state.call_state
-    status = {"listening": "🎤 كنسمعك... هضر", "thinking": "🤔 كنفكر...",
-              "speaking": "🔊 كنجاوبك...", "muted": "🔇 الميكرو مسدود"}[state]
-    st.markdown(f'<div class="star-wrap"><div class="star star-{state}"></div></div>'
-                f'<p class="call-status">{status}</p>', unsafe_allow_html=True)
-    if st.session_state.call_last_heard:
-        st.markdown(f'<p class="call-heard">👂 سمعتك: {st.session_state.call_last_heard}</p>', unsafe_allow_html=True)
-    if st.session_state.call_last_reply:
-        st.markdown(f'<p class="call-reply">{st.session_state.call_last_reply}</p>', unsafe_allow_html=True)
-    col1, col2 = st.columns(2)
-    with col1:
-        if st.button("✕ قطع", use_container_width=True, type="primary"):
-            st.session_state.call_mode = False; st.session_state.mic_muted = False
-            st.session_state.call_pcm = b""; st.session_state.call_audio = None
-            st.session_state.call_last_heard = ""; st.rerun()
-    with col2:
-        if st.button("🎤 حل الميكرو" if muted else "🔇 سد الميكرو", use_container_width=True):
-            st.session_state.mic_muted = not muted
-            st.session_state.call_pcm = b""; st.session_state.call_speech = False; st.session_state.call_silence = 0; st.rerun()
-    if not WEBRTC_OK:
-        st.error("🚨 زيد streamlit-webrtc في requirements.txt"); st.stop()
-    rtc_config = {"iceServers": [
-        {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]},
-        {"urls": ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443",
-                  "turn:openrelay.metered.ca:3478", "turns:openrelay.metered.ca:5349"],
-         "username": "openrelayproject", "credential": "openrelayproject"}]}
-    ctx = webrtc_streamer(key="ram-call", mode=WebRtcMode.SENDONLY,
-        media_stream_constraints={"audio": True, "video": False},
-        rtc_configuration=rtc_config, audio_receiver_size=1024)
-    if not ctx.state.playing:
-        st.markdown('<p class="call-status">👆 ورك على START باش تبدا المكالمة</p>', unsafe_allow_html=True)
-    else:
-        st.markdown("""<style>
-        div[data-testid="stCustomComponentV1"] {height:1px !important; min-height:1px !important;
-          overflow:hidden !important; opacity:0 !important; margin:0 !important;}
-        div[data-testid="stCustomComponentV1"] iframe {height:1px !important;}
-        </style>""", unsafe_allow_html=True)
-    if st.session_state.get("call_audio"):
-        audio_bytes = st.session_state.call_audio
-        st.session_state.call_audio = None
-        st.audio(audio_bytes, format="audio/mp3", autoplay=True)
-        time.sleep(min(max(len(audio_bytes) / 16000, 1.2), 15))
-        st.session_state.call_state = "listening"
-        st.session_state.call_pcm = b""
-        st.session_state.call_speech = False
-        st.session_state.call_silence = 0
-        st.session_state.call_drain = True
-        st.rerun()
-    if ctx.state.playing and ctx.audio_receiver and not muted:
-        if st.session_state.call_drain:
-            try:
-                while True:
-                    old = ctx.audio_receiver.get_frames(timeout=0.15)
-                    if not old: break
-            except:
-                pass
-            st.session_state.call_drain = False
-            st.session_state.call_pcm = b""
-            st.rerun()
-        try: frames = ctx.audio_receiver.get_frames(timeout=0.5)
-        except: frames = []
-        for frame in frames:
-            try:
-                arr = frame.to_ndarray(); st.session_state.call_rate = frame.sample_rate
-                if arr.ndim > 1: arr = arr[0]
-                arr = (arr * 32767).astype("int16") if arr.dtype.name in ("float32","float64") else arr.astype("int16")
-                rms = float((arr.astype("float64") ** 2).mean() ** 0.5) if len(arr) else 0
-                if rms > 200:
-                    st.session_state.call_speech = True; st.session_state.call_silence = 0
-                    st.session_state.call_pcm += arr.tobytes()
-                elif st.session_state.call_speech:
-                    st.session_state.call_silence += 1
-                    st.session_state.call_pcm += arr.tobytes()
-            except: continue
-        if st.session_state.call_speech and st.session_state.call_silence >= 5:
-            pcm, rate = st.session_state.call_pcm, st.session_state.call_rate
-            st.session_state.call_pcm = b""; st.session_state.call_speech = False; st.session_state.call_silence = 0
-            user_text = transcribe_call(pcm, rate)
-            if user_text:
-                st.session_state.call_last_heard = user_text
-                add_message("user", user_text, save=False)
-                response, img = answer(user_text, short=True)
-                add_message("assistant", response, image=img, save=False)
-                st.session_state.call_last_reply = response
-                audio = text_to_speech(response, detect_language(user_text), fast=True)
-                if audio:
-                    st.session_state.call_audio = audio.getvalue()
-                    st.session_state.call_state = "speaking"
-            st.rerun()
-        elif frames:
-            st.rerun()
-    st.stop()
 
 # ---------- Chat UI ----------
 for msg in st.session_state.messages:
@@ -628,14 +471,9 @@ if st.session_state.show_mic:
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
+# الطابلو: الميكرو | اسأل RAM Bot | الإرسال | +
 with st.container(key="chatbar"):
-    c_call, c_mic, c_text, c_send, c_plus = st.columns([1, 1, 5, 1, 1])
-    with c_call:
-        if st.button("", icon=":material/graphic_eq:", help="المكالمة", type="primary"):
-            st.session_state.call_mode = True
-            st.session_state.call_state = "listening"
-            st.session_state.call_last_heard = ""
-            st.session_state.call_pcm = b""; st.rerun()
+    c_mic, c_text, c_send, c_plus = st.columns([1, 5, 1, 1])
     with c_mic:
         if st.button("", icon=":material/mic:"):
             st.session_state.show_mic = not st.session_state.show_mic; st.rerun()
