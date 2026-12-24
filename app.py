@@ -5,7 +5,7 @@ from gtts import gTTS
 from io import BytesIO
 import speech_recognition as sr
 from langdetect import detect
-from datetime import datetime
+from datetime import datetime, timedelta
 import xml.etree.ElementTree as ET
 try:
     from zoneinfo import ZoneInfo
@@ -24,7 +24,7 @@ except:
     cookies = None
     COOKIES_OK = False
 
-st.set_page_config(page_title="RAM Bot v1.0", page_icon="⭐", layout="centered")
+st.set_page_config(page_title="RAM Bot v1.0", page_icon="🤖", layout="centered")
 try:
     client = Groq(api_key=st.secrets["GROQ_KEY"])
 except:
@@ -61,8 +61,9 @@ def refresh_session(refresh_token):
 def save_login_cookie(data, username):
     if COOKIES_OK and data.get("refresh_token"):
         try:
-            cookies.set("ram_refresh", data["refresh_token"], max_age=60*60*24*365)
-            cookies.set("ram_username", username, max_age=60*60*24*365)
+            expires = datetime.now() + timedelta(days=365)
+            cookies.set("ram_refresh", data["refresh_token"], expires=expires)
+            cookies.set("ram_username", username, expires=expires)
         except:
             pass
 def clear_login_cookie():
@@ -118,16 +119,15 @@ for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_ke
              "last_image": None, "last_audio_hash": None, "last_topic": "",
              "user_id": None, "username": None, "access_token": None,
              "conversation_id": None, "auth_mode": None, "conv_cache": None,
-             "tried_cookie": False,
+             "logged_out": False,
              "show_plus": False, "show_mic": False}.items():
     if k not in st.session_state: st.session_state[k] = v
 
-# تسجيل الدخول المحفوظ: إلا كنتي داخل قبل، يدخلك بوحدو
-if not st.session_state.user_id and COOKIES_OK and not st.session_state.tried_cookie:
-    st.session_state.tried_cookie = True
+if not st.session_state.user_id and COOKIES_OK and not st.session_state.logged_out:
     try:
-        saved_refresh = cookies.get("ram_refresh")
-        saved_username = cookies.get("ram_username")
+        all_cookies = cookies.getAll() or {}
+        saved_refresh = all_cookies.get("ram_refresh") or cookies.get("ram_refresh")
+        saved_username = all_cookies.get("ram_username") or cookies.get("ram_username")
     except:
         saved_refresh, saved_username = None, None
     if saved_refresh and saved_username:
@@ -179,7 +179,7 @@ div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-we
   height:40px !important; min-height:40px !important; padding:0 0.5rem !important;
   font-size:0.95rem; width:100% !important; color:#111 !important;}
 </style>
-<div class="card"><h1>⭐ RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>
+<div class="card"><h1>🤖 RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>
 """, unsafe_allow_html=True)
 
 # ---------- Login ----------
@@ -212,8 +212,9 @@ if not st.session_state.user_id:
                     st.session_state.user_id = data["user"]["id"]
                     st.session_state.username = username.strip().lower()
                     st.session_state.auth_mode = None
+                    st.session_state.logged_out = False
                     save_login_cookie(data, st.session_state.username)
-                    time.sleep(0.5); st.rerun()
+                    time.sleep(1); st.rerun()
                 else:
                     st.success("✅ تصايب الحساب، دابا دخل من تسجيل الدخول")
                     st.session_state.auth_mode = "login"
@@ -221,7 +222,7 @@ if not st.session_state.user_id:
             st.session_state.auth_mode = None; st.rerun()
     st.stop()
 
-# ---------- Sidebar: كل محادثة وحداها مسح ----------
+# ---------- Sidebar ----------
 with st.sidebar:
     st.write(f"👤 **{st.session_state.username}**")
     if st.button("➕ محادثة جديدة", use_container_width=True):
@@ -246,7 +247,7 @@ with st.sidebar:
         for k in ["user_id", "username", "access_token", "conversation_id"]:
             st.session_state[k] = None
         st.session_state.messages = []; st.session_state.conv_cache = None
-        st.session_state.tried_cookie = True; st.rerun()
+        st.session_state.logged_out = True; st.rerun()
 
 def add_message(role, content, image=None, audio=None):
     if role == "user" and not st.session_state.conversation_id:
