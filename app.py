@@ -498,7 +498,8 @@ def transcribe_call(pcm, rate):
     wav = pcm_to_wav(pcm, rate)
     try:
         wav.name = "call.wav"
-        r = client.audio.transcriptions.create(file=wav, model="whisper-large-v3-turbo")
+        r = client.audio.transcriptions.create(file=wav, model="whisper-large-v3-turbo",
+            prompt="Moroccan Darija Arabic speech. السلام عليكم، لاباس، شنو خبارك، بغيت، واخا، صافي")
         return r.text.strip()
     except:
         try:
@@ -536,10 +537,12 @@ if st.session_state.call_mode:
     ctx = webrtc_streamer(
         key="ram-call", mode=WebRtcMode.SENDONLY,
         media_stream_constraints={"audio": True, "video": False},
-        rtc_configuration={"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]},
+        rtc_configuration={"iceServers": [
+            {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]},
+            {"urls": ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443"],
+             "username": "openrelayproject", "credential": "openrelayproject"}]},
         audio_receiver_size=1024)
 
-    # الصوت ديال الجواب: كنخليوه يتلعب بلا ما نمسحوه
     if st.session_state.get("call_audio"):
         st.audio(st.session_state.call_audio, format="audio/mp3", autoplay=True)
         if time.time() < st.session_state.get("speaking_until", 0):
