@@ -23,8 +23,13 @@ try:
     WEBRTC_OK = True
 except:
     WEBRTC_OK = False
+try:
+    from pydub import AudioSegment
+    PYDUB_OK = True
+except:
+    PYDUB_OK = False
 
-st.set_page_config(page_title="RAM Bot v4.0 AI", page_icon="🤖", layout="centered")
+st.set_page_config(page_title="RAM Bot v1.0", page_icon="⭐", layout="centered")
 
 try:
     client = Groq(api_key=st.secrets["GROQ_KEY"])
@@ -113,7 +118,8 @@ for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_ke
              "call_mode": False, "mic_muted": False, "call_state": "listening",
              "call_pcm": b"", "call_speech": False, "call_silence": 0,
              "call_rate": 48000, "call_last_reply": "",
-             "call_audio": None, "speaking_until": 0}.items():
+             "call_audio": None, "speaking_until": 0,
+             "show_plus": False, "show_mic": False}.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
@@ -130,17 +136,24 @@ st.markdown("""
 .section-title {color: white; font-size: 1.5rem; font-weight: bold; margin-top: 1rem;}
 .footer {text-align: center; color: white; font-size: 1.1rem; margin: 1rem 0; font-weight: bold;}
 div.stButton > button {border-radius: 15px; font-size: 1.2rem; font-weight: bold; padding: 0.7rem;}
-.star-wrap {text-align:center; padding:2rem 0 1rem 0;}
-.star {display:inline-block; font-size:9rem; line-height:1; filter: drop-shadow(0 0 35px rgba(255,215,0,0.9));}
-.star-listening {animation: pulse 1.1s ease-in-out infinite;}
-.star-speaking {animation: spinpulse 2.2s linear infinite;}
-.star-muted {filter: grayscale(1) opacity(0.45); transform: scale(0.65);}
-.star-thinking {animation: pulse 0.55s ease-in-out infinite;}
-@keyframes pulse {0%{transform:scale(1)}50%{transform:scale(1.22)}100%{transform:scale(1)}}
-@keyframes spinpulse {0%{transform:rotate(0deg) scale(1)}50%{transform:rotate(180deg) scale(1.18)}100%{transform:rotate(360deg) scale(1)}}
+div[data-testid="stChatInput"] {border-radius: 999px; box-shadow: 0 4px 20px rgba(0,0,0,0.25);}
+[data-testid="stAudio"] {display:none !important;}
+.star-wrap {text-align:center; padding:3rem 0 1.5rem 0;}
+.star {display:inline-block; width:240px; height:240px;
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  background: linear-gradient(160deg, #0b4f9e 0%, #1e6fd9 28%, #7fc4ff 48%, #ffffff 56%, #a8d4ff 70%, #0b4f9e 100%);
+  background-size: 220% 220%;
+  animation: sea 5s ease-in-out infinite, pulse 1.6s ease-in-out infinite;
+  filter: drop-shadow(0 12px 30px rgba(11,79,158,0.45));}
+.star-speaking {animation: sea 2s ease-in-out infinite, pulse 0.8s ease-in-out infinite;}
+.star-thinking {animation: sea 1.2s linear infinite, pulse 0.6s ease-in-out infinite;}
+.star-muted {filter: grayscale(1) opacity(0.4); animation: none; transform: scale(0.8);}
+@keyframes sea {0%{background-position:0% 20%}50%{background-position:100% 80%}100%{background-position:0% 20%}}
+@keyframes pulse {0%{transform:scale(1)}50%{transform:scale(1.08)}100%{transform:scale(1)}}
 .call-status {color:white; text-align:center; font-size:1.3rem; font-weight:bold;}
+.call-reply {color:white; text-align:center; font-size:1.1rem; padding:0 1rem;}
 </style>
-<div class="card"><h1>🤖 RAM Bot v4.0 ⚡ AI</h1><p><b>المطور:</b> رضا مالكي</p></div>
+<div class="card"><h1>⭐ RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>
 """, unsafe_allow_html=True)
 
 # ---------- Login ----------
@@ -261,8 +274,8 @@ def get_latest_news(query="العالم"):
     return None
 
 def get_system_prompt(today_str):
-    return f"""نتا RAM Bot v4.0، مساعد ذكي و صاحب، بحال Meta AI.
-المطور ديالك هو رضا مالكي، هو اللي صاوبك.
+    return f"""نتا RAM Bot v1.0، مساعد ذكي و صاحب.
+المطور ديالك هو رضا مالكي، هو اللي صاوبك، وهادا أول إصدار ديالك.
 اليوما هو {today_str}، في المغرب.
 المستخدم اللي كيهضر معاك سميتو {st.session_state.username}.
 جاوب على قد السؤال نيشان، قرا الرسالة مزيان، وهضر باللغة اللي هضر بيها المستخدم.
@@ -297,6 +310,15 @@ def text_to_speech(text, lang):
             gTTS(text=clean[i:i+180], lang=lang_map_tts.get(lang,'ar')).write_to_fp(fp)
             full.write(fp.getvalue())
         full.seek(0)
+        if PYDUB_OK:
+            try:
+                seg = AudioSegment.from_file(BytesIO(full.getvalue()), format="mp3") + 12
+                out = BytesIO()
+                seg.export(out, format="mp3")
+                out.seek(0)
+                return out
+            except:
+                pass
         return full
     except:
         return None
@@ -438,7 +460,7 @@ def answer(text, image=None):
     if has(text, ["انا هو المطور","انا المطور","انا اللي صاوبتك","انا رضا","i am your developer"]):
         return "وااااااو! 😲 واش بصح؟! انت هو رضا مالكي؟! انت هو المطور ديالي؟! شكرا بزاف حيت صاوبتني! راك واعر! شنو بغيتي نجربو اليوما؟", None
     if has(text, ["غانوريك تصويرة","غنوريك تصويرة","غادي نوريك","شوف هاد التصويرة"]):
-        return "واخا، صيفطها ليا دابا، راني كنتسناك! طلعها في البلاصة ديال التصويرة الفوق 📸", None
+        return "واخا، صيفطها ليا دابا، راني كنتسناك! ورك على + وطلعها 📸", None
     if has(text, ["شحال ليوما","شحال اليوم","شنو اليوم","اشمن نهار","تاريخ اليوم","quel jour","what day","what date"]):
         return f"اليوما هو {today_str}، يعني {today_short}.", None
     if has(text, ["اخبار","أخبار","شنو واقع","شنو طاري","شنو جديد","news","actualité"]):
@@ -482,10 +504,10 @@ def process(text, image=None):
             st.session_state.last_image = img
             st.download_button("📥 تحميل الصورة", img, "image.png")
         audio = text_to_speech(response, detect_language(text))
-        if audio: st.audio(audio, format="audio/mp3")
-    add_message("assistant", response, image=img, audio=audio)
+        if audio: st.audio(audio, format="audio/mp3", autoplay=True)
+    add_message("assistant", response, image=img)
 
-# ---------- Call mode ⭐ ----------
+# ---------- Call mode ⭐🌊 ----------
 def pcm_to_wav(pcm, rate):
     buf = BytesIO()
     with wave.open(buf, "wb") as w:
@@ -512,22 +534,22 @@ if st.session_state.call_mode:
     state = "muted" if muted else st.session_state.call_state
     status = {"listening": "🎤 كنسمعك... هضر", "thinking": "🤔 كنفكر...",
               "speaking": "🔊 كنجاوبك...", "muted": "🔇 الميكرو مسدود، ما كنسمع والو"}[state]
-    st.markdown(f'<div class="star-wrap"><span class="star star-{state}">⭐</span></div>'
+    st.markdown(f'<div class="star-wrap"><div class="star star-{state}"></div></div>'
                 f'<p class="call-status">{status}</p>', unsafe_allow_html=True)
     if st.session_state.call_last_reply:
-        st.info(st.session_state.call_last_reply)
+        st.markdown(f'<p class="call-reply">{st.session_state.call_last_reply}</p>', unsafe_allow_html=True)
 
     col1, col2 = st.columns(2)
     with col1:
-        if st.button("🎤 حل الميكرو" if muted else "🔇 سد الميكرو", use_container_width=True):
-            st.session_state.mic_muted = not muted
-            st.session_state.call_pcm = b""; st.session_state.call_speech = False; st.session_state.call_silence = 0
-            st.rerun()
-    with col2:
-        if st.button("📞 قطع المكالمة", use_container_width=True, type="primary"):
+        if st.button("✕ قطع", use_container_width=True, type="primary"):
             st.session_state.call_mode = False; st.session_state.mic_muted = False
             st.session_state.call_pcm = b""; st.session_state.call_state = "listening"
             st.session_state.call_audio = None
+            st.rerun()
+    with col2:
+        if st.button("🎤 حل الميكرو" if muted else "🔇 سد الميكرو", use_container_width=True):
+            st.session_state.mic_muted = not muted
+            st.session_state.call_pcm = b""; st.session_state.call_speech = False; st.session_state.call_silence = 0
             st.rerun()
 
     if not WEBRTC_OK:
@@ -582,7 +604,7 @@ if st.session_state.call_mode:
                 add_message("user", user_text)
                 response, img = answer(user_text)
                 add_message("assistant", response, image=img)
-                st.session_state.call_last_reply = f"نتا: {user_text}\n\n🤖 {response}"
+                st.session_state.call_last_reply = response
                 audio = text_to_speech(response, detect_language(user_text))
                 if audio:
                     st.session_state.call_audio = audio.getvalue()
@@ -595,55 +617,67 @@ if st.session_state.call_mode:
             time.sleep(0.05); st.rerun()
     st.stop()
 
-if st.button("📞 صوني على RAM Bot", use_container_width=True, type="primary"):
-    st.session_state.call_mode = True
-    st.session_state.call_state = "listening"
-    st.rerun()
-
 # ---------- Chat UI ----------
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
-        if msg.get("audio"): st.audio(msg["audio"], format="audio/mp3")
         if msg.get("image"): st.image(msg["image"])
         st.markdown(msg["content"])
 
-st.markdown('<p class="section-title">📸❓ سؤال بالصورة</p>', unsafe_allow_html=True)
-uploaded_file = st.file_uploader("Upload", type=["png","jpg","jpeg"], label_visibility="collapsed",
-                                 key=f"uploader_{st.session_state.uploader_key}")
-st.caption("200MB per file • PNG, JPG")
-if uploaded_file:
-    st.session_state.uploaded_image = uploaded_file
-    st.session_state.last_image = uploaded_file
-    st.image(uploaded_file, width=200)
+# الأزرار حدا طابلو الكتبة: + للصورة، الميكرو، والزر الأزرق بالشرطات للمكالمة
+col1, col2, col3 = st.columns(3)
+with col1:
+    if st.button("＋", use_container_width=True):
+        st.session_state.show_plus = not st.session_state.show_plus; st.rerun()
+with col2:
+    if st.button("🎤", use_container_width=True):
+        st.session_state.show_mic = not st.session_state.show_mic; st.rerun()
+with col3:
+    if st.button("🔵 |||", use_container_width=True, type="primary"):
+        st.session_state.call_mode = True
+        st.session_state.call_state = "listening"
+        st.rerun()
 
-st.markdown('<p class="section-title">🎤 هضر</p>', unsafe_allow_html=True)
-audio_value = st.audio_input(" ", label_visibility="collapsed", key=f"audio_{st.session_state.chat_key}")
-if audio_value:
-    h = hashlib.md5(audio_value.getvalue()).hexdigest()
-    if h != st.session_state.last_audio_hash:
-        st.session_state.last_audio_hash = h
-        with st.spinner("كنسمعك..."):
-            user_text = speech_to_text(audio_value)
-        if user_text:
-            process(user_text); st.rerun()
+# التعليق على الصورة، لداخل ديال +
+if st.session_state.show_plus:
+    st.markdown('<p class="section-title">📸❓ سؤال بالصورة</p>', unsafe_allow_html=True)
+    uploaded_file = st.file_uploader("Upload", type=["png","jpg","jpeg"], label_visibility="collapsed",
+                                     key=f"uploader_{st.session_state.uploader_key}")
+    if uploaded_file:
+        st.session_state.uploaded_image = uploaded_file
+        st.session_state.last_image = uploaded_file
+        st.image(uploaded_file, width=200)
+    img_q = st.text_input("سول على الصورة...", key=f"img_q_{st.session_state.chat_key}")
+    if st.button("صيفط السؤال على الصورة", use_container_width=True):
+        image_to_use = st.session_state.uploaded_image if st.session_state.uploaded_image else st.session_state.last_image
+        if img_q and image_to_use:
+            process(img_q, image=image_to_use)
+            st.session_state.uploaded_image = None
+            st.session_state.uploader_key += 1
+            st.session_state.chat_key += 1
+            st.session_state.show_plus = False
+            st.rerun()
+        else:
+            st.warning("⚠️ رفع صورة وكتب السؤال الأول")
+
+if st.session_state.show_mic:
+    st.markdown('<p class="section-title">🎤 هضر</p>', unsafe_allow_html=True)
+    audio_value = st.audio_input(" ", label_visibility="collapsed", key=f"audio_{st.session_state.chat_key}")
+    if audio_value:
+        h = hashlib.md5(audio_value.getvalue()).hexdigest()
+        if h != st.session_state.last_audio_hash:
+            st.session_state.last_audio_hash = h
+            with st.spinner("كنسمعك..."):
+                user_text = speech_to_text(audio_value)
+            if user_text:
+                st.session_state.show_mic = False
+                process(user_text); st.rerun()
 
 st.button("🗑️ مسح المحادثة", key=f"clear_{st.session_state.chat_key}",
           on_click=lambda: st.session_state.update(messages=[], conversation_id=None, last_topic=""))
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
-prompt_image_question = st.chat_input("سول على الصورة...", key=f"chat_img_{st.session_state.chat_key}")
-if prompt_image_question:
-    image_to_use = st.session_state.uploaded_image if st.session_state.uploaded_image else st.session_state.last_image
-    if image_to_use:
-        process(prompt_image_question, image=image_to_use)
-        st.session_state.uploaded_image = None
-        st.session_state.uploader_key += 1
-        st.session_state.chat_key += 1
-        st.rerun()
-    else:
-        st.warning("⚠️ رفع صورة الأول ولا سول على آخر صورة تولدات")
-
-prompt_text_only = st.chat_input("كتب بأي لغة... ولا 'ولد ليا صورة'", key=f"chat_main_{st.session_state.chat_key}")
+# طابلو واحد ديال الكتبة
+prompt_text_only = st.chat_input("اسأل RAM Bot")
 if prompt_text_only:
     process(prompt_text_only); st.rerun()
