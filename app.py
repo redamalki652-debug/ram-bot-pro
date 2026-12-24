@@ -49,7 +49,6 @@ def auth_request(path, username, password):
     except Exception as e:
         return None, str(e)
 def load_conversations():
-    # كتتحمل مرة وحدة وكتبقى محفوظة، ماشي كل مرة
     if st.session_state.get("conv_cache") is not None:
         return st.session_state.conv_cache
     try:
@@ -116,9 +115,6 @@ st.markdown("""
 .section-title {color:white; font-size:1.5rem; font-weight:bold; margin-top:1rem;}
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
-div[data-testid="stCustomComponentV1"] {height:1px !important; min-height:1px !important;
-  overflow:hidden !important; opacity:0 !important; margin:0 !important; padding:0 !important;}
-div[data-testid="stCustomComponentV1"] iframe {height:1px !important;}
 .st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
 .st-key-chatbar {position:fixed !important; bottom:56px !important;
   left:8px !important; right:8px !important; width:calc(100vw - 16px) !important;
@@ -161,6 +157,7 @@ div[data-testid="stCustomComponentV1"] iframe {height:1px !important;}
 @keyframes pulse {0%{transform:scale(1)}50%{transform:scale(1.08)}100%{transform:scale(1)}}
 .call-status {color:white; text-align:center; font-size:1.3rem; font-weight:bold;}
 .call-reply {color:white; text-align:center; font-size:1.1rem; padding:0 1rem;}
+.call-heard {color:#dbeafe; text-align:center; font-size:1rem;}
 </style>
 <div class="card"><h1>⭐ RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>
 """, unsafe_allow_html=True)
@@ -202,7 +199,6 @@ if not st.session_state.user_id:
             st.session_state.auth_mode = None; st.rerun()
     st.stop()
 
-# ---------- Sidebar (ما كيتحملش في المكالمة) ----------
 if not st.session_state.call_mode:
     with st.sidebar:
         st.write(f"👤 **{st.session_state.username}**")
@@ -312,7 +308,6 @@ def text_to_speech(text, lang, fast=False):
                     return boost_audio(r.read(), fmt="wav")
             except:
                 pass
-        # الصوت الخفيف السريع للمكالمة
         full = BytesIO()
         for i in range(0, len(clean), 180):
             fp = BytesIO()
@@ -463,7 +458,7 @@ def process(text, image=None):
         if audio_bytes: st.audio(audio_bytes, format="audio/mp3")
     add_message("assistant", response, image=img, audio=audio_bytes)
 
-# ---------- Call mode خفيفة ⭐🌊 ----------
+# ---------- Call mode ⭐🌊 ----------
 def pcm_to_wav(pcm, rate):
     buf = BytesIO()
     with wave.open(buf, "wb") as w:
@@ -474,11 +469,11 @@ def transcribe_call(pcm, rate):
     try:
         wav.name = "call.wav"
         r = client.audio.transcriptions.create(file=wav, model="whisper-large-v3-turbo",
-            language="ar",
             prompt="Moroccan Darija. السلام عليكم، لاباس، شنو خبارك، بغيت، واخا، صافي، الطقس غدا")
         return r.text.strip()
     except:
-        return ""
+        try: return speech_to_text(pcm_to_wav(pcm, rate))
+        except: return ""
 
 if st.session_state.call_mode:
     muted = st.session_state.mic_muted
@@ -487,6 +482,8 @@ if st.session_state.call_mode:
               "speaking": "🔊 كنجاوبك...", "muted": "🔇 الميكرو مسدود"}[state]
     st.markdown(f'<div class="star-wrap"><div class="star star-{state}"></div></div>'
                 f'<p class="call-status">{status}</p>', unsafe_allow_html=True)
+    if st.session_state.call_last_heard:
+        st.markdown(f'<p class="call-heard">👂 سمعتك: {st.session_state.call_last_heard}</p>', unsafe_allow_html=True)
     if st.session_state.call_last_reply:
         st.markdown(f'<p class="call-reply">{st.session_state.call_last_reply}</p>', unsafe_allow_html=True)
     col1, col2 = st.columns(2)
@@ -502,24 +499,22 @@ if st.session_state.call_mode:
     if not WEBRTC_OK:
         st.error("🚨 زيد streamlit-webrtc في requirements.txt"); st.stop()
     rtc_config = {"iceServers": [
-        {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302",
-                  "stun:stun2.l.google.com:19302", "stun:stun3.l.google.com:19302"]},
+        {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]},
         {"urls": ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443",
-                  "turn:openrelay.metered.ca:3478", "turns:openrelay.metered.ca:5349",
-                  "turn:openrelay.metered.ca:443?transport=tcp"],
-         "username": "openrelayproject", "credential": "openrelayproject"}],
-        "iceTransportPolicy": "all"}
-    try:
-        ctx = webrtc_streamer(key="ram-call", mode=WebRtcMode.SENDONLY,
-            media_stream_constraints={"audio": {"echoCancellation": True,
-                                                "noiseSuppression": True,
-                                                "autoGainControl": True}, "video": False},
-            rtc_configuration=rtc_config, audio_receiver_size=256,
-            desired_playing_state=True)
-    except TypeError:
-        ctx = webrtc_streamer(key="ram-call", mode=WebRtcMode.SENDONLY,
-            media_stream_constraints={"audio": True, "video": False},
-            rtc_configuration=rtc_config, audio_receiver_size=256)
+                  "turn:openrelay.metered.ca:3478", "turns:openrelay.metered.ca:5349"],
+         "username": "openrelayproject", "credential": "openrelayproject"}]}
+    ctx = webrtc_streamer(key="ram-call", mode=WebRtcMode.SENDONLY,
+        media_stream_constraints={"audio": True, "video": False},
+        rtc_configuration=rtc_config, audio_receiver_size=1024)
+    if not ctx.state.playing:
+        st.markdown('<p class="call-status">👆 ورك على START باش تبدا المكالمة</p>', unsafe_allow_html=True)
+    else:
+        # غير تبدا، تخبى بلاصة الاتصال
+        st.markdown("""<style>
+        div[data-testid="stCustomComponentV1"] {height:1px !important; min-height:1px !important;
+          overflow:hidden !important; opacity:0 !important; margin:0 !important;}
+        div[data-testid="stCustomComponentV1"] iframe {height:1px !important;}
+        </style>""", unsafe_allow_html=True)
     if st.session_state.get("call_audio"):
         audio_bytes = st.session_state.call_audio
         st.session_state.call_audio = None
@@ -542,7 +537,7 @@ if st.session_state.call_mode:
             st.session_state.call_drain = False
             st.session_state.call_pcm = b""
             st.rerun()
-        try: frames = ctx.audio_receiver.get_frames(timeout=0.3)
+        try: frames = ctx.audio_receiver.get_frames(timeout=0.5)
         except: frames = []
         for frame in frames:
             try:
@@ -550,7 +545,7 @@ if st.session_state.call_mode:
                 if arr.ndim > 1: arr = arr[0]
                 arr = (arr * 32767).astype("int16") if arr.dtype.name in ("float32","float64") else arr.astype("int16")
                 rms = float((arr.astype("float64") ** 2).mean() ** 0.5) if len(arr) else 0
-                if rms > 300:
+                if rms > 200:
                     st.session_state.call_speech = True; st.session_state.call_silence = 0
                     st.session_state.call_pcm += arr.tobytes()
                 elif st.session_state.call_speech:
@@ -561,7 +556,7 @@ if st.session_state.call_mode:
             pcm, rate = st.session_state.call_pcm, st.session_state.call_rate
             st.session_state.call_pcm = b""; st.session_state.call_speech = False; st.session_state.call_silence = 0
             user_text = transcribe_call(pcm, rate)
-            if user_text and user_text != st.session_state.call_last_heard:
+            if user_text:
                 st.session_state.call_last_heard = user_text
                 add_message("user", user_text, save=False)
                 response, img = answer(user_text, short=True)
