@@ -27,6 +27,30 @@ except:
     st.error("🚨 الـ GROQ_KEY ماشي موجود. مشي للـ Settings > Secrets")
     st.stop()
 
+SUPABASE_URL = st.secrets.get("SUPABASE_URL", "")
+SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "")
+
+def save_to_supabase(user_message, bot_message):
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        return
+    try:
+        requests.post(
+            f"{SUPABASE_URL}/rest/v1/chats",
+            headers={
+                "apikey": SUPABASE_KEY,
+                "Authorization": f"Bearer {SUPABASE_KEY}",
+                "Content-Type": "application/json",
+                "Prefer": "return=minimal",
+            },
+            json={
+                "user_message": str(user_message)[:4000],
+                "bot_message": str(bot_message)[:4000],
+            },
+            timeout=5,
+        )
+    except Exception:
+        pass
+
 recognizer = sr.Recognizer()
 
 IMAGE_TRIGGERS = [
@@ -232,7 +256,6 @@ def generate_image(prompt):
         clean_prompt = clean_prompt.strip(" :،.-")
         if not clean_prompt:
             clean_prompt = prompt
-
         english_prompt = clean_prompt
         try:
             tr = client.chat.completions.create(
@@ -253,7 +276,6 @@ IMPORTANT RULES:
             english_prompt = tr.choices[0].message.content.strip()
         except:
             pass
-
         encoded_prompt = urllib.parse.quote(english_prompt)
         last_error = ""
         for attempt in range(5):
@@ -384,7 +406,6 @@ def get_all_sources(query):
     fb_real, insta_real, yt_real = get_real_social_links(clean, wiki_title)
     if yt_real:
         video_link = yt_real
-
     if fb_real:
         fb_text = f"[ {fb_real} ]({fb_real})"
     else:
@@ -393,7 +414,6 @@ def get_all_sources(query):
         insta_text = f"[ {insta_real} ]({insta_real})"
     else:
         insta_text = f"ما عندوش حساب رسمي في انستغرام، ولا ما لقيتوش. قلب عليه هنا: https://www.instagram.com/{q.replace(' ', '').lower()}/"
-
     sources = f"""
 ---
 📌 **كاع الروابط الحقيقية ديال {clean}:**
@@ -444,6 +464,7 @@ def clear_chat():
     st.session_state.last_image = None
     st.session_state.last_audio_hash = None
     st.session_state.last_topic = ""
+    st.session_state.last_saved_hash = None
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -459,6 +480,8 @@ if "last_audio_hash" not in st.session_state:
     st.session_state.last_audio_hash = None
 if "last_topic" not in st.session_state:
     st.session_state.last_topic = ""
+if "last_saved_hash" not in st.session_state:
+    st.session_state.last_saved_hash = None
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -734,3 +757,12 @@ if prompt_text_only:
                     st.markdown(response)
                     if audio_response: st.audio(audio_response, format="audio/mp3")
                     st.session_state.messages.append({"role": "assistant", "content": response, "audio": audio_response})
+
+if len(st.session_state.messages) >= 2:
+    last_msg = st.session_state.messages[-1]
+    prev_msg = st.session_state.messages[-2]
+    if last_msg.get("role") == "assistant" and prev_msg.get("role") == "user":
+        save_hash = hashlib.md5(f"{len(st.session_state.messages)}|{prev_msg.get('content','')}|{last_msg.get('content','')}".encode("utf-8")).hexdigest()
+        if save_hash != st.session_state.last_saved_hash:
+            st.session_state.last_saved_hash = save_hash
+            save_to_supabase(prev_msg.get("content", ""), last_msg.get("content", ""))
