@@ -239,7 +239,7 @@ def need_generate_image(text):
     try:
         r = client.chat.completions.create(messages=[
             {"role": "system", "content": "Is the user asking to create/generate/draw an image? Reply YES or NO."},
-            {"role": "user", "content": text}], model="llama-3.1-8b-instant", temperature=0, max_tokens=5)
+            {"role": "user", "content": text}], model="openai/gpt-oss-20b", temperature=0, max_tokens=5)
         return r.choices[0].message.content.strip().upper().startswith("YES")
     except: return False
 def get_today_info():
@@ -396,16 +396,19 @@ def get_text_messages():
     return [{"role": m["role"], "content": m["content"]} for m in st.session_state.messages]
 def call_groq(messages, is_image=False, fast=False):
     if is_image:
-        model, max_tokens = "meta-llama/llama-4-scout-17b-16e-instruct", 2048
+        models, max_tokens = ["meta-llama/llama-4-scout-17b-16e-instruct"], 2048
     elif fast:
-        model, max_tokens = "llama-3.1-8b-instant", 120
+        models, max_tokens = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"], 150
     else:
-        model, max_tokens = "openai/gpt-oss-120b", 2048
-    try:
-        r = client.chat.completions.create(messages=messages, model=model, temperature=0.7, max_tokens=max_tokens)
-        return r.choices[0].message.content, None
-    except Exception as e:
-        return None, str(e)
+        models, max_tokens = ["openai/gpt-oss-120b"], 2048
+    last_error = None
+    for model in models:
+        try:
+            r = client.chat.completions.create(messages=messages, model=model, temperature=0.7, max_tokens=max_tokens)
+            return r.choices[0].message.content, None
+        except Exception as e:
+            last_error = str(e); continue
+    return None, last_error
 def answer(text, image=None, short=False):
     today_str, today_short = get_today_info()
     if not image and not short and need_generate_image(text):
@@ -459,6 +462,8 @@ def process(text, image=None):
     add_message("assistant", response, image=img, audio=audio_bytes)
 
 # ---------- Call mode ⭐🌊 ----------
+HALLUCINATIONS = ["اشتركوا في القناة", "اشترك في القناة", "لا تنسوا الاشتراك",
+                  "شكرا للمشاهدة", "thanks for watching", "subscribe"]
 def pcm_to_wav(pcm, rate):
     buf = BytesIO()
     with wave.open(buf, "wb") as w:
@@ -470,10 +475,13 @@ def transcribe_call(pcm, rate):
         wav.name = "call.wav"
         r = client.audio.transcriptions.create(file=wav, model="whisper-large-v3-turbo",
             prompt="Moroccan Darija. السلام عليكم، لاباس، شنو خبارك، بغيت، واخا، صافي، الطقس غدا")
-        return r.text.strip()
+        text = r.text.strip()
     except:
-        try: return speech_to_text(pcm_to_wav(pcm, rate))
-        except: return ""
+        try: text = speech_to_text(pcm_to_wav(pcm, rate))
+        except: text = ""
+    if any(h in text.lower() for h in HALLUCINATIONS):
+        return ""
+    return text
 
 if st.session_state.call_mode:
     muted = st.session_state.mic_muted
@@ -509,7 +517,6 @@ if st.session_state.call_mode:
     if not ctx.state.playing:
         st.markdown('<p class="call-status">👆 ورك على START باش تبدا المكالمة</p>', unsafe_allow_html=True)
     else:
-        # غير تبدا، تخبى بلاصة الاتصال
         st.markdown("""<style>
         div[data-testid="stCustomComponentV1"] {height:1px !important; min-height:1px !important;
           overflow:hidden !important; opacity:0 !important; margin:0 !important;}
