@@ -106,10 +106,16 @@ st.markdown("""
 .section-title {color:white; font-size:1.5rem; font-weight:bold; margin-top:1rem;}
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.15rem; font-weight:bold;
-  padding:0.55rem 0.4rem; min-height:3rem;}
-div[data-testid="stTextInput"] input {border-radius:999px !important; padding:0.85rem 1.1rem;
-  box-shadow:0 4px 20px rgba(0,0,0,0.25); font-size:1.05rem; min-height:3rem;}
+  padding:0.55rem 0.2rem; min-height:3rem; width:100%;}
+div[data-testid="stTextInput"] input {border-radius:999px !important; padding:0.85rem 1rem;
+  box-shadow:0 4px 20px rgba(0,0,0,0.25); font-size:1rem; min-height:3rem;}
 [data-testid="stAudio"] {display:none !important;}
+div[data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; gap:0.35rem !important;
+  align-items:center !important;}
+div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+  min-width:0 !important; width:auto !important; flex:1 1 0 !important;}
+div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2) {
+  flex:5 1 0 !important;}
 .star-wrap {text-align:center; padding:3rem 0 1.5rem 0;}
 .star {display:inline-block; width:240px; height:240px;
   clip-path: polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);
@@ -238,12 +244,11 @@ def encode_image(image):
     data = image if isinstance(image, bytes) else image.getvalue()
     return base64.b64encode(data).decode()
 def boost_audio(raw, fmt="mp3"):
+    # صوت قوي ونقي: نوصلوه للحد المزيان بلا ما نفوتوه ويتشوش
     if not PYDUB_OK: return BytesIO(raw)
     try:
         seg = AudioSegment.from_file(BytesIO(raw), format=fmt)
-        # نعليو بزاف: حتى للحد الأقصى وزيد فوقو
-        seg = seg.apply_gain(-0.5 - seg.max_dBFS + 14)
-        seg = seg.compress_dynamic_range(threshold=-18.0, ratio=6.0)
+        seg = seg.apply_gain(-3.0 - seg.max_dBFS)
         out = BytesIO(); seg.export(out, format="mp3", bitrate="192k"); out.seek(0)
         return out
     except:
@@ -256,7 +261,6 @@ def text_to_speech(text, lang):
         clean = re.sub(r'[^\w\s.,!؟?،\u0600-\u06FF]', ' ', clean)
         clean = re.sub(r'\s+', ' ', clean).strip()[:500]
         if not clean: return None
-        # 1) صوت Groq القوي
         try:
             if lang == 'ar':
                 model, voice = "canopylabs/orpheus-arabic-saudi", "fahad"
@@ -270,7 +274,6 @@ def text_to_speech(text, lang):
                 return boost_audio(r.read(), fmt="wav")
         except:
             pass
-        # 2) إلا ما خدمش: صوت Google معلي بزاف
         full = BytesIO()
         for i in range(0, len(clean), 180):
             fp = BytesIO()
@@ -540,7 +543,6 @@ if st.session_state.show_mic:
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
-# طابلو واحد مدور: + | الكتبة | الميكرو | الدائرة الزرقاء بالشرطات
 c_plus, c_text, c_mic, c_call = st.columns([1, 5, 1, 1])
 with c_plus:
     if st.button("＋", use_container_width=True):
