@@ -1,6 +1,7 @@
 import streamlit as st
+import streamlit.components.v1 as components
 from groq import Groq
-import base64, requests, urllib.parse, hashlib, re, random, time
+import base64, requests, urllib.parse, hashlib, re, random, time, json
 from gtts import gTTS
 from io import BytesIO
 import speech_recognition as sr
@@ -19,7 +20,8 @@ except:
 
 st.set_page_config(page_title="RAM Bot v1.0", page_icon="🤖", layout="centered")
 try:
-    client = Groq(api_key=st.secrets["GROQ_KEY"])
+    GROQ_KEY = st.secrets["GROQ_KEY"]
+    client = Groq(api_key=GROQ_KEY)
 except:
     st.error("🚨 الـ GROQ_KEY ماشي موجود. مشي للـ Settings > Secrets"); st.stop()
 SUPABASE_URL = st.secrets.get("SUPABASE_URL", "").rstrip("/")
@@ -84,7 +86,7 @@ def delete_conversation(cid):
     st.session_state.conv_cache = None
 
 for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_key": 0,
-             "last_image": None, "last_audio_hash": None, "last_call_hash": None, "last_topic": "",
+             "last_image": None, "last_audio_hash": None, "last_topic": "",
              "user_id": None, "username": None, "access_token": None,
              "conversation_id": None, "auth_mode": None, "conv_cache": None,
              "show_plus": False, "show_mic": False, "show_call": False}.items():
@@ -104,13 +106,6 @@ st.markdown("""
 .section-title {color:white; font-size:1.5rem; font-weight:bold; margin-top:1rem;}
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
-.call-star {width:260px; height:260px; margin:3rem auto 1rem auto;
-  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
-  background: linear-gradient(180deg,#7ec8ff 0%,#1a73e8 45%,#ffffff 55%,#1a73e8 65%,#0b3d91 100%);
-  background-size:100% 220%;
-  animation: sea 3s ease-in-out infinite alternate;}
-@keyframes sea {from {background-position:50% 0%; transform:scale(1);}
-  to {background-position:50% 100%; transform:scale(1.06);}}
 .st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
 .st-key-chatbar {position:fixed !important; bottom:56px !important; left:8px !important; right:8px !important;
   width:calc(100vw - 16px) !important; max-width:720px !important; margin:0 auto !important; z-index:999 !important;
@@ -444,42 +439,155 @@ def answer(text, image=None):
     if has(text, ["ما فهمتش","مافهمتش","فيديو","video","وريني","كيفاش","شرح"]):
         response += f"\n\n🎥 **فيديو نيشان:**\n{get_youtube_direct(text)}"
     return response, None
-def process(text, image=None, autoplay=False, quiet=False):
+def process(text, image=None, autoplay=False):
     add_message("user", f"[صورة] {text}" if image else text)
-    if not quiet:
-        with st.chat_message("user"): st.markdown(text)
+    with st.chat_message("user"): st.markdown(text)
     with st.spinner("كنفكر..."):
         response, img = answer(text, image)
     audio = text_to_speech(response, detect_language(text))
     audio_bytes = audio.getvalue() if audio else None
-    if quiet:
-        if audio_bytes: st.audio(audio_bytes, format="audio/mp3", autoplay=True)
-    else:
-        with st.chat_message("assistant"):
-            st.markdown(response)
-            if img:
-                st.image(img); st.session_state.last_image = img
-                st.download_button("📥 تحميل الصورة", img, "image.png", key=f"dl_{time.time()}")
-            if audio_bytes: st.audio(audio_bytes, format="audio/mp3", autoplay=autoplay)
+    with st.chat_message("assistant"):
+        st.markdown(response)
+        if img:
+            st.image(img); st.session_state.last_image = img
+            st.download_button("📥 تحميل الصورة", img, "image.png", key=f"dl_{time.time()}")
+        if audio_bytes: st.audio(audio_bytes, format="audio/mp3", autoplay=autoplay)
     add_message("assistant", response, image=img, audio=audio_bytes)
 
-# ---------- صفحة المكالمة بوحدها ----------
+# ---------- صفحة المكالمة المباشرة بوحدها ----------
 if st.session_state.show_call:
-    st.markdown('<div class="call-star"></div>', unsafe_allow_html=True)
-    call_audio = st.audio_input(" ", label_visibility="collapsed", key=f"call_{st.session_state.chat_key}")
-    if st.button("✕", use_container_width=True):
-        st.session_state.show_call = False; st.rerun()
-    if call_audio:
-        h = hashlib.md5(call_audio.getvalue()).hexdigest()
-        if h != st.session_state.last_call_hash:
-            st.session_state.last_call_hash = h
-            with st.spinner("كنسمعك..."):
-                user_text = speech_to_text(call_audio)
-            if user_text:
-                st.session_state.chat_key += 1
-                process(user_text, autoplay=True, quiet=True)
-            else:
-                st.warning("ما سمعتكش مزيان، عاود هضر 🎤")
+    today_str, _ = get_today_info()
+    call_html = """
+    <style>
+    body {margin:0; font-family:sans-serif; text-align:center; background:transparent;}
+    .star {width:260px; height:260px; margin:30px auto 10px auto;
+      clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+      background: linear-gradient(180deg,#7ec8ff 0%,#1a73e8 45%,#ffffff 55%,#1a73e8 65%,#0b3d91 100%);
+      background-size:100% 220%; animation: sea 3s ease-in-out infinite alternate;}
+    @keyframes sea {from {background-position:50% 0%; transform:scale(1);}
+      to {background-position:50% 100%; transform:scale(1.06);}}
+    #status {color:white; font-size:20px; font-weight:bold; min-height:30px;}
+    .bar {display:flex; align-items:center; gap:8px; padding:10px 6px;}
+    .btn {width:56px; height:56px; min-width:56px; border-radius:50%; border:none;
+      font-size:24px; cursor:pointer;}
+    #close {background:black; color:white;}
+    #mute {background:white; color:black;}
+    .pill {flex:1; display:flex; align-items:center; background:white;
+      border-radius:999px; height:56px; padding:0 6px 0 16px;}
+    .pill input {flex:1; border:none; outline:none; font-size:17px; min-width:0;}
+    #plus {width:44px; height:44px; min-width:44px; border-radius:50%; border:none;
+      background:transparent; font-size:28px; cursor:pointer;}
+    </style>
+    <div class="star"></div>
+    <div id="status">كنسمعك... هضر</div>
+    <div class="bar">
+      <button class="btn" id="close">✕</button>
+      <button class="btn" id="mute">🎤</button>
+      <div class="pill">
+        <input id="txt" placeholder="اسأل RAM Bot">
+        <button id="plus">+</button>
+      </div>
+    </div>
+    <input type="file" id="file" accept="image/*" style="display:none">
+    <script>
+    const KEY = __KEY__;
+    const SYSTEM = __SYSTEM__;
+    let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية، جاوب في جملة ولا جوج قصار بالدارجة، دغيا وطبيعي."}];
+    let active = true, speaking = false, muted = false;
+    const status = document.getElementById("status");
+    const muteBtn = document.getElementById("mute");
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let rec = null;
+    async function groq(model, messages) {
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method:"POST",
+        headers:{"Content-Type":"application/json", "Authorization":"Bearer " + KEY},
+        body: JSON.stringify({model:model, messages:messages, max_tokens:150, temperature:0.7})
+      });
+      const data = await r.json();
+      return data.choices[0].message.content;
+    }
+    async function ask(text) {
+      status.textContent = "كنفكر...";
+      history.push({role:"user", content:text});
+      try {
+        const reply = await groq("llama-3.1-8b-instant", history);
+        history.push({role:"assistant", content:reply});
+        speak(reply);
+      } catch(err) { status.textContent = "وقع خطأ، عاود"; setTimeout(listen, 500); }
+    }
+    async function askImage(dataUrl) {
+      status.textContent = "كنشوف التصويرة...";
+      try {
+        const reply = await groq("meta-llama/llama-4-scout-17b-16e-instruct", [
+          {role:"system", content: SYSTEM + " جاوب قصير بالدارجة."},
+          {role:"user", content:[
+            {type:"text", text:"شنو كاين في هاد التصويرة؟"},
+            {type:"image_url", image_url:{url:dataUrl}}]}]);
+        history.push({role:"assistant", content:reply});
+        speak(reply);
+      } catch(err) { status.textContent = "ما قدرتش نشوف التصويرة"; setTimeout(listen, 500); }
+    }
+    function listen() {
+      if (!active || speaking || muted) return;
+      if (!SR) { status.textContent = "المتصفح ما كيدعمش الهضرة، جرب Chrome"; return; }
+      rec = new SR();
+      rec.lang = "ar-MA"; rec.interimResults = false; rec.continuous = false;
+      status.textContent = "كنسمعك... هضر";
+      rec.onresult = (e) => { if (!muted) ask(e.results[0][0].transcript); };
+      rec.onerror = () => { if (active && !speaking && !muted) setTimeout(listen, 400); };
+      try { rec.start(); } catch(e) { setTimeout(listen, 400); }
+    }
+    function speak(text) {
+      speaking = true;
+      status.textContent = "RAM Bot كيهضر...";
+      const u = new SpeechSynthesisUtterance(text.replace(/[*#_`]/g, ""));
+      u.lang = "ar-MA"; u.volume = 1; u.rate = 1.05;
+      const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith("ar"));
+      if (v) u.voice = v;
+      u.onend = () => { speaking = false; listen(); };
+      u.onerror = () => { speaking = false; listen(); };
+      speechSynthesis.speak(u);
+    }
+    muteBtn.onclick = () => {
+      muted = !muted;
+      muteBtn.textContent = muted ? "🔇" : "🎤";
+      if (muted) {
+        if (rec) try { rec.stop(); } catch(e) {}
+        status.textContent = "الميكرو مقطوع 🔇";
+      } else { listen(); }
+    };
+    document.getElementById("close").onclick = () => {
+      active = false; speaking = false;
+      if (rec) try { rec.stop(); } catch(e) {}
+      speechSynthesis.cancel();
+      try { window.parent.location.reload(); }
+      catch(e) { status.textContent = "تسالات المكالمة، عاود حمل الصفحة باش ترجع"; }
+    };
+    const txt = document.getElementById("txt");
+    txt.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && txt.value.trim()) {
+        const v = txt.value.trim(); txt.value = "";
+        if (rec) try { rec.stop(); } catch(err) {}
+        ask(v);
+      }
+    });
+    const file = document.getElementById("file");
+    document.getElementById("plus").onclick = () => file.click();
+    file.onchange = () => {
+      if (!file.files[0]) return;
+      if (rec) try { rec.stop(); } catch(e) {}
+      const reader = new FileReader();
+      reader.onload = () => askImage(reader.result);
+      reader.readAsDataURL(file.files[0]);
+    };
+    speechSynthesis.getVoices();
+    listen();
+    </script>
+    """
+    call_html = call_html.replace("__KEY__", json.dumps(GROQ_KEY))
+    call_html = call_html.replace("__SYSTEM__", json.dumps(get_system_prompt(today_str)))
+    components.html(call_html, height=520)
     st.stop()
 
 for msg in st.session_state.messages:
