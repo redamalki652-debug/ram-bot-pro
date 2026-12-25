@@ -531,8 +531,7 @@ if st.session_state.show_call:
     const replyBox = document.getElementById("reply");
     const muteBtn = document.getElementById("mute");
     muteBtn.innerHTML = MIC_ON;
-    let stream = null, recorder = null, chunks = [], analyser = null, audioCtx = null;
-    let heardSpeech = false, silenceSince = null, recordStart = 0;
+    let recognition = null, listening = false;
     async function groqOne(model, messages) {
       const body = {model:model, messages:messages, max_tokens:800, temperature:0.7};
       if (model.includes("gpt-oss")) body.reasoning_effort = "low";
@@ -590,83 +589,41 @@ if st.session_state.show_call:
         startRecording();
       }
     }
-    async function transcribe(blob) {
-      const form = new FormData();
-      form.append("file", blob, "audio.webm");
-      form.append("model", "whisper-large-v3");
-      form.append("language", "ar");
-      form.append("temperature", "0");
-      form.append("prompt", "السلام عليكم، واش كتعرف ميسي؟ شكون هو زين الدين زيدان؟ واش كتعرف رونالدو؟ كريستيانو رونالدو، مبابي، هالاند، نيمار، صلاح، حكيمي، زياش، بونو، برشلونة، ريال مدريد، المنتخب المغربي، فرنسا، أمريكا. رضا مالكي، RAM Bot.");
-      const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-        method:"POST",
-        headers:{"Authorization":"Bearer " + KEY},
-        body: form
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error((data.error && data.error.message) || ("HTTP " + r.status));
-      let text = (data.text || "").trim();
-      const bad = ["gracias", "subtitulos", "subtítulos", "amara.org", "thank you for watching", "thanks for watching", "اشتركوا في القناة", "لا تنسوا الاشتراك", "نانسي"];
-      if (bad.some(b => text.toLowerCase().includes(b))) return "";
-      if (!/[\\u0600-\\u06FF]/.test(text)) return "";
-      return text;
-    }
     function startRecording() {
-      if (!active || muted || speaking || busy) return;
-      if (!stream || stream.getAudioTracks().some(t => t.readyState === "ended")) { startMic(); return; }
-      if (window.currentAudio && !window.currentAudio.paused && !window.currentAudio.ended) return;
-      if (recorder && recorder.state === "recording") return;
-      chunks = []; heardSpeech = false; silenceSince = null; recordStart = Date.now();
-      try { recorder = new MediaRecorder(stream); }
-      catch(e) { startMic(); return; }
-      recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-      recorder.onstop = async () => {
-        const blob = new Blob(chunks, {type: recorder.mimeType || "audio/webm"});
-        if (active && heardSpeech && blob.size > 1500 && !muted) {
-          status.textContent = "كنسمع شنو قلتي...";
-          try {
-            const text = await transcribe(blob);
-            if (text.trim()) { ask(text); return; }
-            status.textContent = "ما سمعتكش مزيان، عاود";
-          } catch(err) { status.textContent = "خطأ: " + err.message; }
-        }
-        if (active && !muted && !speaking && !busy) setTimeout(startRecording, 300);
-      };
-      recorder.onerror = () => { recorder = null; setTimeout(startRecording, 500); };
-      recorder.start();
-      if (status.textContent !== "ما سمعتكش مزيان، عاود") status.textContent = "كنسمعك... هضر";
-      watchVolume();
-    }
-    function watchVolume() {
-      if (!recorder || recorder.state !== "recording") return;
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      analyser.getByteTimeDomainData(data);
-      let sum = 0;
-      for (const v of data) sum += Math.abs(v - 128);
-      const level = sum / data.length;
-      const now = Date.now();
-      if (level > 3) { heardSpeech = true; silenceSince = null; }
-      else if (heardSpeech) {
-        if (!silenceSince) silenceSince = now;
-        if (now - silenceSince > 900) { recorder.stop(); return; }
+      if (!active || muted || listening) return;
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { status.textContent = "السمع خدام غير في كروم، دخل من كروم"; return; }
+      if (!recognition) {
+        recognition = new SR();
+        recognition.lang = "ar-MA";
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.onresult = (e) => {
+          if (busy || speaking || muted) return;
+          let finalText = "", interim = "";
+          for (let i = e.resultIndex; i < e.results.length; i++) {
+            const res = e.results[i];
+            if (res.isFinal) finalText += res[0].transcript;
+            else interim += res[0].transcript;
+          }
+          if (interim) heardBox.textContent = "سمعتك: " + interim;
+          if (finalText.trim()) ask(finalText.trim());
+        };
+        recognition.onerror = (e) => {
+          if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+            status.textContent = "الميكرو محبوس، سمح بيه في المتصفح الفوق";
+          }
+        };
+        recognition.onend = () => {
+          listening = false;
+          if (active && !muted) setTimeout(startRecording, 300);
+        };
       }
-      if (now - recordStart > 20000) { recorder.stop(); return; }
-      setTimeout(watchVolume, 80);
-    }
-    async function startMic() {
       try {
-        if (stream) stream.getTracks().forEach(t => t.stop());
-        stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:false, autoGainControl:true}});
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === "suspended") await audioCtx.resume();
-        const source = audioCtx.createMediaStreamSource(stream);
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 512;
-        source.connect(analyser);
-        recorder = null;
-        startRecording();
-      } catch(e) {
-        status.textContent = "الميكرو محبوس، سمح بيه في المتصفح الفوق";
-      }
+        recognition.start();
+        listening = true;
+        if (!busy && !speaking) status.textContent = "كنسمعك... هضر";
+      } catch(e) {}
     }
     async function speak(text) {
       speaking = true; busySince = Date.now();
@@ -680,7 +637,6 @@ if st.session_state.show_call:
         done = true;
         speaking = false; busy = false;
         status.textContent = "كنسمعك... هضر";
-        setTimeout(startRecording, 400);
       };
       try {
         const r = await fetch("https://api.groq.com/openai/v1/audio/speech", {
@@ -711,28 +667,20 @@ if st.session_state.show_call:
       if (busy && Date.now() - busySince > 60000) {
         busy = false; speaking = false;
         status.textContent = "كنسمعك... هضر";
-        startRecording();
       }
-      if (recorder && recorder.state === "recording" && Date.now() - recordStart > 25000) {
-        try { recorder.stop(); } catch(e) { recorder = null; }
-      }
-      if (!busy && !speaking && (!recorder || recorder.state !== "recording")) {
-        startRecording();
-      }
+      if (!listening) startRecording();
     }, 3000);
     muteBtn.onclick = () => {
       muted = !muted;
       muteBtn.innerHTML = muted ? MIC_OFF : MIC_ON;
-      if (stream) stream.getAudioTracks().forEach(t => t.enabled = !muted);
       if (muted) {
-        if (recorder && recorder.state === "recording") recorder.stop();
+        if (recognition && listening) { try { recognition.stop(); } catch(e) {} }
         status.textContent = "الميكرو مقطوع";
       } else { startRecording(); }
     };
     document.getElementById("close").onclick = () => {
       active = false; speaking = false;
-      if (recorder && recorder.state === "recording") recorder.stop();
-      if (stream) stream.getTracks().forEach(t => t.stop());
+      if (recognition) { try { recognition.stop(); } catch(e) {} }
       speechSynthesis.cancel();
       try { window.parent.location.reload(); }
       catch(e) { status.textContent = "تسالات المكالمة، عاود حمل الصفحة باش ترجع"; }
@@ -752,7 +700,7 @@ if st.session_state.show_call:
       reader.onload = () => askImage(reader.result);
       reader.readAsDataURL(file.files[0]);
     };
-    startMic();
+    startRecording();
     </script>
     """
     call_html = call_html.replace("__KEY__", json.dumps(GROQ_KEY))
