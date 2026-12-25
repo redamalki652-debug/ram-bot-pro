@@ -469,7 +469,7 @@ if st.session_state.show_call:
     #status {color:white; font-size:20px; font-weight:bold; min-height:30px;}
     .bar {display:flex; align-items:center; gap:8px; padding:10px 6px;}
     .btn {width:56px; height:56px; min-width:56px; border-radius:50%; border:none;
-      font-size:24px; cursor:pointer;}
+      font-size:24px; cursor:pointer; display:flex; align-items:center; justify-content:center;}
     #close {background:black; color:white;}
     #mute {background:white; color:black;}
     .pill {flex:1; display:flex; align-items:center; background:white;
@@ -482,7 +482,7 @@ if st.session_state.show_call:
     <div id="status">كنسمعك... هضر</div>
     <div class="bar">
       <button class="btn" id="close">✕</button>
-      <button class="btn" id="mute">🎤</button>
+      <button class="btn" id="mute"></button>
       <div class="pill">
         <input id="txt" placeholder="اسأل RAM Bot">
         <button id="plus">+</button>
@@ -492,10 +492,13 @@ if st.session_state.show_call:
     <script>
     const KEY = __KEY__;
     const SYSTEM = __SYSTEM__;
+    const MIC_ON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>';
+    const MIC_OFF = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/><line x1="3" y1="3" x2="21" y2="21" stroke="black" stroke-width="2"/></svg>';
     let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية، جاوب في جملة ولا جوج قصار بالدارجة، دغيا وطبيعي."}];
-    let active = true, speaking = false, muted = false;
+    let active = true, speaking = false, muted = false, busy = false;
     const status = document.getElementById("status");
     const muteBtn = document.getElementById("mute");
+    muteBtn.innerHTML = MIC_ON;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let rec = null;
     async function groq(model, messages) {
@@ -508,15 +511,19 @@ if st.session_state.show_call:
       return data.choices[0].message.content;
     }
     async function ask(text) {
-      status.textContent = "كنفكر...";
+      if (busy) return;
+      busy = true;
+      status.textContent = "سمعتك: " + text;
       history.push({role:"user", content:text});
       try {
         const reply = await groq("llama-3.1-8b-instant", history);
         history.push({role:"assistant", content:reply});
         speak(reply);
-      } catch(err) { status.textContent = "وقع خطأ، عاود"; setTimeout(listen, 500); }
+      } catch(err) { busy = false; status.textContent = "وقع خطأ، عاود"; }
     }
     async function askImage(dataUrl) {
+      if (busy) return;
+      busy = true;
       status.textContent = "كنشوف التصويرة...";
       try {
         const reply = await groq("meta-llama/llama-4-scout-17b-16e-instruct", [
@@ -526,17 +533,30 @@ if st.session_state.show_call:
             {type:"image_url", image_url:{url:dataUrl}}]}]);
         history.push({role:"assistant", content:reply});
         speak(reply);
-      } catch(err) { status.textContent = "ما قدرتش نشوف التصويرة"; setTimeout(listen, 500); }
+      } catch(err) { busy = false; status.textContent = "ما قدرتش نشوف التصويرة"; }
     }
     function listen() {
-      if (!active || speaking || muted) return;
+      if (!active || muted || rec) return;
       if (!SR) { status.textContent = "المتصفح ما كيدعمش الهضرة، جرب Chrome"; return; }
       rec = new SR();
-      rec.lang = "ar-MA"; rec.interimResults = false; rec.continuous = false;
+      rec.lang = "ar-MA"; rec.interimResults = false; rec.continuous = true;
       status.textContent = "كنسمعك... هضر";
-      rec.onresult = (e) => { if (!muted) ask(e.results[0][0].transcript); };
-      rec.onerror = () => { if (active && !speaking && !muted) setTimeout(listen, 400); };
-      try { rec.start(); } catch(e) { setTimeout(listen, 400); }
+      rec.onresult = (e) => {
+        if (muted || speaking || busy) return;
+        const last = e.results[e.results.length - 1];
+        if (last.isFinal) ask(last[0].transcript);
+      };
+      rec.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+          status.textContent = "الميكرو محبوس، سمح بيه في المتصفح الفوق";
+          active = false;
+        }
+      };
+      rec.onend = () => {
+        rec = null;
+        if (active && !muted) setTimeout(listen, 300);
+      };
+      try { rec.start(); } catch(e) { rec = null; }
     }
     function speak(text) {
       speaking = true;
@@ -545,16 +565,16 @@ if st.session_state.show_call:
       u.lang = "ar-MA"; u.volume = 1; u.rate = 1.05;
       const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith("ar"));
       if (v) u.voice = v;
-      u.onend = () => { speaking = false; listen(); };
-      u.onerror = () => { speaking = false; listen(); };
+      u.onend = () => { speaking = false; busy = false; status.textContent = "كنسمعك... هضر"; };
+      u.onerror = () => { speaking = false; busy = false; };
       speechSynthesis.speak(u);
     }
     muteBtn.onclick = () => {
       muted = !muted;
-      muteBtn.textContent = muted ? "🔇" : "🎤";
+      muteBtn.innerHTML = muted ? MIC_OFF : MIC_ON;
       if (muted) {
         if (rec) try { rec.stop(); } catch(e) {}
-        status.textContent = "الميكرو مقطوع 🔇";
+        status.textContent = "الميكرو مقطوع";
       } else { listen(); }
     };
     document.getElementById("close").onclick = () => {
@@ -568,7 +588,6 @@ if st.session_state.show_call:
     txt.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && txt.value.trim()) {
         const v = txt.value.trim(); txt.value = "";
-        if (rec) try { rec.stop(); } catch(err) {}
         ask(v);
       }
     });
@@ -576,7 +595,6 @@ if st.session_state.show_call:
     document.getElementById("plus").onclick = () => file.click();
     file.onchange = () => {
       if (!file.files[0]) return;
-      if (rec) try { rec.stop(); } catch(e) {}
       const reader = new FileReader();
       reader.onload = () => askImage(reader.result);
       reader.readAsDataURL(file.files[0]);
@@ -640,7 +658,7 @@ if st.session_state.show_mic:
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
 with st.container(key="chatbar"):
-    c_call, c_mic, c_text, c_send, c_plus = st.columns([1, 1, 5, 1, 1])
+    c_call, c_mic, c_text, c_plus = st.columns([1, 1, 5, 1])
     with c_call:
         if st.button("", icon=":material/graphic_eq:"):
             st.session_state.show_call = True
@@ -652,8 +670,6 @@ with st.container(key="chatbar"):
     with c_text:
         prompt = st.text_input("اسأل RAM Bot", placeholder="اسأل RAM Bot",
                                label_visibility="collapsed", key=f"main_{st.session_state.chat_key}")
-    with c_send:
-        send_clicked = st.button("", icon=":material/arrow_upward:")
     with c_plus:
         if st.button("", icon=":material/add:"):
             st.session_state.show_plus = not st.session_state.show_plus; st.rerun()
