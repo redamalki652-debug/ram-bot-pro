@@ -628,16 +628,11 @@ if st.session_state.show_call:
         status.textContent = "الميكرو محبوس، سمح بيه في المتصفح الفوق";
       }
     }
-    function speak(text) {
+    async function speak(text) {
       speaking = true;
       const myId = ++speakId;
       const clean = text.replace(/[*#_`]/g, "").trim() || "واخا";
       status.textContent = clean;
-      const u = new SpeechSynthesisUtterance(clean);
-      window.currentUtterance = u;
-      u.lang = "ar-MA"; u.volume = 1; u.rate = 1.05;
-      const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith("ar"));
-      if (v) u.voice = v;
       let done = false;
       const finish = () => {
         if (done || myId !== speakId) return;
@@ -645,24 +640,34 @@ if st.session_state.show_call:
         speaking = false; busy = false;
         startRecording();
       };
-      u.onend = finish;
-      u.onerror = finish;
-      speechSynthesis.resume();
-      setTimeout(() => { speechSynthesis.resume(); speechSynthesis.speak(u); }, 150);
-      const check = () => {
-        if (done || myId !== speakId) return;
-        if (speechSynthesis.speaking || speechSynthesis.pending) {
-          speechSynthesis.resume();
-          setTimeout(check, 500);
-        } else {
-          finish();
-        }
-      };
-      setTimeout(check, Math.max(4000, clean.length * 130));
+      try {
+        const r = await fetch("https://api.groq.com/openai/v1/audio/speech", {
+          method:"POST",
+          headers:{"Content-Type":"application/json", "Authorization":"Bearer " + KEY},
+          body: JSON.stringify({model:"canopylabs/orpheus-arabic-saudi", voice:"fahad",
+                                input: clean.slice(0, 400), response_format:"wav"})
+        });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const blob = await r.blob();
+        const audio = new Audio(URL.createObjectURL(blob));
+        window.currentAudio = audio;
+        audio.volume = 1;
+        audio.onended = finish;
+        audio.onerror = finish;
+        await audio.play();
+        setTimeout(finish, 30000);
+      } catch(e) {
+        const u = new SpeechSynthesisUtterance(clean);
+        window.currentUtterance = u;
+        u.lang = "ar-MA"; u.volume = 1;
+        u.onend = finish; u.onerror = finish;
+        speechSynthesis.speak(u);
+        setTimeout(finish, Math.max(4000, clean.length * 130));
+      }
     }
     setInterval(() => {
       if (!active || muted) return;
-      if (busy && !speechSynthesis.speaking && Date.now() - busySince > 20000) {
+      if (busy && Date.now() - busySince > 30000) {
         busy = false; speaking = false;
         startRecording();
       }
@@ -702,7 +707,6 @@ if st.session_state.show_call:
       reader.onload = () => askImage(reader.result);
       reader.readAsDataURL(file.files[0]);
     };
-    speechSynthesis.getVoices();
     startMic();
     </script>
     """
