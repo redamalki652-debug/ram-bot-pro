@@ -495,7 +495,7 @@ if st.session_state.show_call:
     const SYSTEM = __SYSTEM__;
     const MIC_ON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>';
     const MIC_OFF = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/><line x1="3" y1="3" x2="21" y2="21" stroke="black" stroke-width="2"/></svg>';
-    let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية، جاوب في جملة ولا جوج قصار بالدارجة، دغيا وطبيعي."}];
+    let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية. جاوب غير على آخر سؤال، في جملة وحدة قصيرة بالدارجة. ما تعاودش الهضرة، ما تجبدش مواضيع قدام، ما تبدلش الموضوع، وسالي وسكت."}];
     let active = true, speaking = false, muted = false, busy = false, speakId = 0, busySince = 0;
     const status = document.getElementById("status");
     const muteBtn = document.getElementById("mute");
@@ -515,7 +515,7 @@ if st.session_state.show_call:
       return data.choices[0].message.content;
     }
     async function groq(messages) {
-      const short = [messages[0]].concat(messages.slice(-8));
+      const short = [messages[0]].concat(messages.slice(-6));
       let lastErr = null;
       for (const model of ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]) {
         try {
@@ -580,6 +580,7 @@ if st.session_state.show_call:
     }
     function startRecording() {
       if (!active || muted || speaking || busy || !stream) return;
+      if (window.currentAudio && !window.currentAudio.paused && !window.currentAudio.ended) return;
       if (recorder && recorder.state === "recording") return;
       chunks = []; heardSpeech = false; silenceSince = null; recordStart = Date.now();
       recorder = new MediaRecorder(stream);
@@ -629,7 +630,7 @@ if st.session_state.show_call:
       }
     }
     async function speak(text) {
-      speaking = true;
+      speaking = true; busySince = Date.now();
       const myId = ++speakId;
       const clean = text.replace(/[*#_`]/g, "").trim() || "واخا";
       status.textContent = clean;
@@ -638,14 +639,14 @@ if st.session_state.show_call:
         if (done || myId !== speakId) return;
         done = true;
         speaking = false; busy = false;
-        startRecording();
+        setTimeout(startRecording, 400);
       };
       try {
         const r = await fetch("https://api.groq.com/openai/v1/audio/speech", {
           method:"POST",
           headers:{"Content-Type":"application/json", "Authorization":"Bearer " + KEY},
           body: JSON.stringify({model:"canopylabs/orpheus-arabic-saudi", voice:"fahad",
-                                input: clean.slice(0, 400), response_format:"wav"})
+                                input: clean.slice(0, 300), response_format:"wav"})
         });
         if (!r.ok) throw new Error("HTTP " + r.status);
         const blob = await r.blob();
@@ -655,7 +656,6 @@ if st.session_state.show_call:
         audio.onended = finish;
         audio.onerror = finish;
         await audio.play();
-        setTimeout(finish, 30000);
       } catch(e) {
         const u = new SpeechSynthesisUtterance(clean);
         window.currentUtterance = u;
@@ -667,7 +667,7 @@ if st.session_state.show_call:
     }
     setInterval(() => {
       if (!active || muted) return;
-      if (busy && Date.now() - busySince > 30000) {
+      if (busy && Date.now() - busySince > 90000) {
         busy = false; speaking = false;
         startRecording();
       }
