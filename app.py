@@ -17,7 +17,7 @@ try:
 except:
     PYDUB_OK = False
 
-st.set_page_config(page_title="RAM Bot v1.0", page_icon="⭐", layout="centered")
+st.set_page_config(page_title="RAM Bot v1.0", page_icon="🤖", layout="centered")
 try:
     client = Groq(api_key=st.secrets["GROQ_KEY"])
 except:
@@ -84,7 +84,7 @@ def delete_conversation(cid):
     st.session_state.conv_cache = None
 
 for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_key": 0,
-             "last_image": None, "last_audio_hash": None, "last_topic": "",
+             "last_image": None, "last_audio_hash": None, "last_call_hash": None, "last_topic": "",
              "user_id": None, "username": None, "access_token": None,
              "conversation_id": None, "auth_mode": None, "conv_cache": None,
              "show_plus": False, "show_mic": False, "show_call": False}.items():
@@ -104,6 +104,13 @@ st.markdown("""
 .section-title {color:white; font-size:1.5rem; font-weight:bold; margin-top:1rem;}
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
+.call-star {width:230px; height:230px; margin:1rem auto;
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  background: linear-gradient(180deg,#7ec8ff 0%,#1a73e8 45%,#ffffff 55%,#1a73e8 65%,#0b3d91 100%);
+  background-size:100% 220%;
+  animation: sea 3s ease-in-out infinite alternate;}
+@keyframes sea {from {background-position:50% 0%; transform:scale(1);}
+  to {background-position:50% 100%; transform:scale(1.06);}}
 .st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
 .st-key-chatbar {position:fixed !important; bottom:56px !important; left:8px !important; right:8px !important;
   width:calc(100vw - 16px) !important; max-width:720px !important; margin:0 auto !important; z-index:999 !important;
@@ -120,13 +127,15 @@ div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-we
   min-width:40px !important; border-radius:50% !important; padding:0 !important; font-size:1.05rem !important;
   line-height:1 !important; background:transparent !important; border:none !important; color:#111 !important;
   box-shadow:none !important;}
+.st-key-chatbar [data-testid="stHorizontalBlock"] > div:first-child div.stButton > button {
+  background:#1a73e8 !important; color:white !important;}
 .st-key-chatbar [data-testid="stTextInput"], .st-key-chatbar [data-testid="stTextInput"] > div {
   width:100% !important; min-width:0 !important; background:transparent !important;}
 .st-key-chatbar [data-testid="stTextInput"] input {border:none !important; background:transparent !important;
   box-shadow:none !important; height:40px !important; min-height:40px !important; padding:0 0.5rem !important;
   font-size:0.95rem; width:100% !important; color:#111 !important;}
 </style>
-<div class="card"><h1>⭐ RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>
+<div class="card"><h1>🤖 RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>
 """, unsafe_allow_html=True)
 
 if not st.session_state.user_id:
@@ -496,33 +505,34 @@ if st.session_state.show_mic:
                 process(user_text); st.rerun()
 
 if st.session_state.show_call:
-    st.markdown('<p class="section-title">📞 مكالمة مع RAM Bot</p>', unsafe_allow_html=True)
-    st.write("هضر وسالي، غادي يجاوبك بالصوت بوحدو. باش تقطع المكالمة ورك على زر التيليفون عاوتاني.")
+    st.markdown('<div class="call-star"></div>', unsafe_allow_html=True)
+    st.markdown('<p class="section-title" style="text-align:center;">📞 مكالمة مع RAM Bot</p>', unsafe_allow_html=True)
+    st.write("هضر وسالي التسجيل، غادي يجاوبك بالصوت. باش تقطع، ورك على دائرة الصوت الزرقاء عاوتاني.")
     call_audio = st.audio_input(" ", label_visibility="collapsed", key=f"call_{st.session_state.chat_key}")
     if call_audio:
         h = hashlib.md5(call_audio.getvalue()).hexdigest()
-        if h != st.session_state.last_audio_hash:
-            st.session_state.last_audio_hash = h
+        if h != st.session_state.last_call_hash:
+            st.session_state.last_call_hash = h
             with st.spinner("كنسمعك..."):
                 user_text = speech_to_text(call_audio)
             if user_text:
                 st.session_state.chat_key += 1
-                process(user_text, autoplay=True); st.rerun()
+                process(user_text, autoplay=True)
             else:
                 st.warning("ما سمعتكش مزيان، عاود هضر 🎤")
 
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
 with st.container(key="chatbar"):
-    c_mic, c_call, c_text, c_send, c_plus = st.columns([1, 1, 5, 1, 1])
+    c_call, c_mic, c_text, c_send, c_plus = st.columns([1, 1, 5, 1, 1])
+    with c_call:
+        if st.button("", icon=":material/graphic_eq:"):
+            st.session_state.show_call = not st.session_state.show_call
+            st.session_state.show_mic = False; st.rerun()
     with c_mic:
         if st.button("", icon=":material/mic:"):
             st.session_state.show_mic = not st.session_state.show_mic
             st.session_state.show_call = False; st.rerun()
-    with c_call:
-        if st.button("", icon=":material/call:"):
-            st.session_state.show_call = not st.session_state.show_call
-            st.session_state.show_mic = False; st.rerun()
     with c_text:
         prompt = st.text_input("اسأل RAM Bot", placeholder="اسأل RAM Bot",
                                label_visibility="collapsed", key=f"main_{st.session_state.chat_key}")
