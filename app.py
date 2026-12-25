@@ -581,7 +581,6 @@ if st.session_state.show_call:
     function startRecording() {
       if (!active || muted || speaking || busy || !stream) return;
       if (recorder && recorder.state === "recording") return;
-      if (stream) stream.getAudioTracks().forEach(t => t.enabled = true);
       chunks = []; heardSpeech = false; silenceSince = null; recordStart = Date.now();
       recorder = new MediaRecorder(stream);
       recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
@@ -631,7 +630,6 @@ if st.session_state.show_call:
     }
     function speak(text) {
       speaking = true;
-      if (stream) stream.getAudioTracks().forEach(t => t.enabled = false);
       const myId = ++speakId;
       const clean = text.replace(/[*#_`]/g, "").trim() || "واخا";
       status.textContent = clean;
