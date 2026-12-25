@@ -557,12 +557,13 @@ if st.session_state.show_call:
     const MIC_OFF = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/><line x1="3" y1="3" x2="21" y2="21" stroke="black" stroke-width="2"/></svg>';
     let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية. جاوب غير على آخر سؤال في جملة وحدة قصيرة بالدارجة. إلا بدل المستخدم الموضوع، نسى الموضوع القديم نهائيا وجاوب غير على الموضوع الجديد. ما تخلطش جوج مواضيع، ما تعاودش الهضرة، وسالي وسكت."}];
     let active = true, speaking = false, muted = false, busy = false, speakId = 0, busySince = 0;
-    let pendingText = "", pendingTimer = null, lastAsked = "", lastAskedAt = 0, errorUntil = 0;
+    let lastAsked = "", lastAskedAt = 0, errorUntil = 0;
     const status = document.getElementById("status");
     const replyBox = document.getElementById("reply");
     const muteBtn = document.getElementById("mute");
     muteBtn.innerHTML = MIC_ON;
-    let recognition = null, listening = false;
+    let micStream = null, audioCtx = null, analyser = null, recorder = null;
+    let recording = false, chunks = [], recordStart = 0, lastLoud = 0, heardSpeech = false;
     function showError(msg) {
       errorUntil = Date.now() + 15000;
       status.textContent = "خطأ: " + msg;
@@ -625,50 +626,88 @@ if st.session_state.show_call:
         showError(err.message);
       }
     }
-    function startRecording() {
-      if (!active || muted || listening) return;
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { status.textContent = "السمع خدام غير في كروم، دخل من كروم"; return; }
-      if (!recognition) {
-        recognition = new SR();
-        recognition.lang = "ar-MA";
-        recognition.continuous = true;
-        recognition.interimResults = true;
-        recognition.onresult = (e) => {
-          if (busy || speaking || muted) return;
-          let finalText = "", interim = "";
-          for (let i = e.resultIndex; i < e.results.length; i++) {
-            const res = e.results[i];
-            if (res.isFinal) finalText += res[0].transcript;
-            else interim += res[0].transcript;
-          }
-          if (finalText.trim()) {
-            clearTimeout(pendingTimer); pendingText = "";
-            ask(finalText.trim());
-          } else if (interim.trim()) {
-            pendingText = interim.trim();
-            clearTimeout(pendingTimer);
-            pendingTimer = setTimeout(() => {
-              const t = pendingText; pendingText = "";
-              if (t && !busy && !speaking) ask(t);
-            }, 1200);
-          }
-        };
-        recognition.onerror = (e) => {
-          if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-            showError("الميكرو محبوس، سمح بيه في المتصفح الفوق");
-          }
-        };
-        recognition.onend = () => {
-          listening = false;
-          if (active && !muted) setTimeout(startRecording, 300);
-        };
-      }
+    async function transcribe(blob) {
+      busy = true; busySince = Date.now();
+      status.textContent = "كنسمع شنو قلتي...";
       try {
-        recognition.start();
-        listening = true;
-        if (!busy && !speaking && Date.now() > errorUntil) status.textContent = "كنسمعك... هضر";
-      } catch(e) {}
+        const form = new FormData();
+        form.append("file", blob, "voice.webm");
+        form.append("model", "whisper-large-v3-turbo");
+        form.append("language", "ar");
+        form.append("prompt", "هادي دارجة مغربية. السلام عليكم، كيفاش، شنو، بغيت، واخا.");
+        const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+          method:"POST",
+          headers:{"Authorization":"Bearer " + KEY},
+          body: form
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error((data.error && data.error.message) || ("HTTP " + r.status));
+        busy = false;
+        const text = (data.text || "").trim();
+        if (text.length > 1) ask(text);
+        else status.textContent = "كنسمعك... هضر";
+      } catch(err) {
+        busy = false;
+        showError(err.message);
+      }
+    }
+    function startUtterance() {
+      if (recording || !micStream) return;
+      chunks = [];
+      try { recorder = new MediaRecorder(micStream); }
+      catch(e) { showError("التسجيل ما خدامش في هاد المتصفح"); return; }
+      recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      recorder.onstop = () => {
+        recording = false;
+        const blob = new Blob(chunks, {type: recorder.mimeType || "audio/webm"});
+        if (heardSpeech && blob.size > 3000 && active && !muted) transcribe(blob);
+      };
+      recorder.start();
+      recording = true;
+      recordStart = Date.now();
+      lastLoud = Date.now();
+      heardSpeech = false;
+    }
+    function stopUtterance() {
+      if (recorder && recording) { try { recorder.stop(); } catch(e) { recording = false; } }
+    }
+    async function startMic() {
+      if (micStream) return;
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {echoCancellation:true, noiseSuppression:true, autoGainControl:true}
+        });
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioCtx.createMediaStreamSource(micStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        source.connect(analyser);
+        status.textContent = "كنسمعك... هضر";
+        watchVoice();
+      } catch(e) {
+        showError("الميكرو محبوس، سمح بيه في المتصفح الفوق");
+      }
+    }
+    function watchVoice() {
+      if (!active) return;
+      requestAnimationFrame(watchVoice);
+      if (!analyser || muted || busy || speaking) return;
+      const data = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) {
+        const v = (data[i] - 128) / 128;
+        sum += v * v;
+      }
+      const level = Math.sqrt(sum / data.length);
+      const now = Date.now();
+      if (level > 0.035) {
+        if (!recording) startUtterance();
+        heardSpeech = true;
+        lastLoud = now;
+      }
+      if (recording && heardSpeech && now - lastLoud > 1200) stopUtterance();
+      if (recording && now - recordStart > 20000) stopUtterance();
     }
     async function speak(text) {
       speaking = true; busySince = Date.now();
@@ -702,29 +741,14 @@ if st.session_state.show_call:
           window.currentAudio = audio;
           audio.volume = 1;
           audio.onended = finish;
-          audio.onerror = () => { if (attempt === 0) speakRetry(clean, myId, finish); else finish(); };
+          audio.onerror = finish;
           await audio.play();
           return;
         } catch(e) {
           if (attempt === 1) showError("الصوت: " + e.message);
         }
       }
-      const u = new SpeechSynthesisUtterance(clean);
-      window.currentUtterance = u;
-      u.lang = "ar-MA"; u.volume = 1;
-      u.onend = finish; u.onerror = finish;
-      speechSynthesis.cancel();
-      speechSynthesis.resume();
-      speechSynthesis.speak(u);
-      setTimeout(finish, Math.max(4000, clean.length * 130));
-    }
-    function speakRetry(clean, myId, finish) {
-      const u = new SpeechSynthesisUtterance(clean);
-      window.currentUtterance = u;
-      u.lang = "ar-MA"; u.volume = 1;
-      u.onend = finish; u.onerror = finish;
-      speechSynthesis.speak(u);
-      setTimeout(finish, Math.max(4000, clean.length * 130));
+      finish();
     }
     setInterval(() => {
       if (!active || muted) return;
@@ -732,20 +756,24 @@ if st.session_state.show_call:
         busy = false; speaking = false;
         status.textContent = "كنسمعك... هضر";
       }
-      if (!listening) startRecording();
     }, 3000);
     muteBtn.onclick = () => {
       muted = !muted;
       muteBtn.innerHTML = muted ? MIC_OFF : MIC_ON;
       if (muted) {
-        if (recognition && listening) { try { recognition.stop(); } catch(e) {} }
+        heardSpeech = false;
+        stopUtterance();
         status.textContent = "الميكرو مقطوع";
-      } else { startRecording(); }
+      } else {
+        status.textContent = "كنسمعك... هضر";
+        startMic();
+      }
     };
     document.getElementById("close").onclick = () => {
       active = false; speaking = false;
-      if (recognition) { try { recognition.stop(); } catch(e) {} }
-      speechSynthesis.cancel();
+      heardSpeech = false;
+      stopUtterance();
+      if (micStream) micStream.getTracks().forEach(t => t.stop());
       try { window.parent.location.reload(); }
       catch(e) { status.textContent = "تسالات المكالمة، عاود حمل الصفحة باش ترجع"; }
     };
@@ -764,7 +792,7 @@ if st.session_state.show_call:
       reader.onload = () => askImage(reader.result);
       reader.readAsDataURL(file.files[0]);
     };
-    startRecording();
+    startMic();
     </script>
     """
     call_html = call_html.replace("__KEY__", json.dumps(GROQ_KEY))
