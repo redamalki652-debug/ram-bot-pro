@@ -587,7 +587,7 @@ if st.session_state.show_call:
       recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
       recorder.onstop = async () => {
         const blob = new Blob(chunks, {type: recorder.mimeType || "audio/webm"});
-        if (active && heardSpeech && blob.size > 3000 && !muted) {
+        if (active && heardSpeech && blob.size > 1500 && !muted) {
           try {
             const text = await transcribe(blob);
             if (text.trim()) { ask(text); return; }
@@ -607,18 +607,19 @@ if st.session_state.show_call:
       for (const v of data) sum += Math.abs(v - 128);
       const level = sum / data.length;
       const now = Date.now();
-      if (level > 7) { heardSpeech = true; silenceSince = null; }
+      if (level > 3) { heardSpeech = true; silenceSince = null; }
       else if (heardSpeech) {
         if (!silenceSince) silenceSince = now;
-        if (now - silenceSince > 1200) { recorder.stop(); return; }
+        if (now - silenceSince > 900) { recorder.stop(); return; }
       }
       if (now - recordStart > 20000) { recorder.stop(); return; }
-      setTimeout(watchVolume, 100);
+      setTimeout(watchVolume, 80);
     }
     async function startMic() {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}});
+        stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:false, autoGainControl:true}});
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") await audioCtx.resume();
         const source = audioCtx.createMediaStreamSource(stream);
         analyser = audioCtx.createAnalyser();
         analyser.fftSize = 512;
@@ -635,6 +636,7 @@ if st.session_state.show_call:
       const clean = text.replace(/[*#_`]/g, "").trim() || "واخا";
       status.textContent = clean;
       const u = new SpeechSynthesisUtterance(clean);
+      window.currentUtterance = u;
       u.lang = "ar-MA"; u.volume = 1; u.rate = 1.05;
       const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith("ar"));
       if (v) u.voice = v;
@@ -647,10 +649,12 @@ if st.session_state.show_call:
       };
       u.onend = finish;
       u.onerror = finish;
-      setTimeout(() => speechSynthesis.speak(u), 150);
+      speechSynthesis.resume();
+      setTimeout(() => { speechSynthesis.resume(); speechSynthesis.speak(u); }, 150);
       const check = () => {
         if (done || myId !== speakId) return;
         if (speechSynthesis.speaking || speechSynthesis.pending) {
+          speechSynthesis.resume();
           setTimeout(check, 500);
         } else {
           finish();
