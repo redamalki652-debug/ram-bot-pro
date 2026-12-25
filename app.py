@@ -495,7 +495,7 @@ if st.session_state.show_call:
     const MIC_ON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>';
     const MIC_OFF = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/><line x1="3" y1="3" x2="21" y2="21" stroke="black" stroke-width="2"/></svg>';
     let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية، جاوب في جملة ولا جوج قصار بالدارجة، دغيا وطبيعي."}];
-    let active = true, speaking = false, muted = false, busy = false;
+    let active = true, speaking = false, muted = false, busy = false, speakId = 0;
     const status = document.getElementById("status");
     const muteBtn = document.getElementById("mute");
     muteBtn.innerHTML = MIC_ON;
@@ -514,10 +514,12 @@ if st.session_state.show_call:
     async function groq(messages) {
       let lastErr = null;
       for (const model of ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.1-8b-instant"]) {
-        try { return await groqOne(model, messages); }
-        catch(e) { lastErr = e; }
+        try {
+          const reply = await groqOne(model, messages);
+          if (reply && reply.trim()) return reply;
+        } catch(e) { lastErr = e; }
       }
-      throw lastErr;
+      throw lastErr || new Error("جواب خاوي");
     }
     async function ask(text) {
       if (busy || !text.trim()) return;
@@ -617,24 +619,32 @@ if st.session_state.show_call:
     }
     function speak(text) {
       speaking = true;
-      status.textContent = "RAM Bot كيهضر...";
-      speechSynthesis.cancel();
-      const clean = text.replace(/[*#_`]/g, "");
+      const myId = ++speakId;
+      const clean = text.replace(/[*#_`]/g, "").trim() || "واخا";
+      status.textContent = clean;
       const u = new SpeechSynthesisUtterance(clean);
       u.lang = "ar-MA"; u.volume = 1; u.rate = 1.05;
       const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith("ar"));
       if (v) u.voice = v;
       let done = false;
       const finish = () => {
-        if (done) return;
+        if (done || myId !== speakId) return;
         done = true;
         speaking = false; busy = false;
         startRecording();
       };
       u.onend = finish;
       u.onerror = finish;
-      speechSynthesis.speak(u);
-      setTimeout(finish, Math.max(3000, clean.length * 110));
+      setTimeout(() => speechSynthesis.speak(u), 150);
+      const check = () => {
+        if (done || myId !== speakId) return;
+        if (speechSynthesis.speaking || speechSynthesis.pending) {
+          setTimeout(check, 500);
+        } else {
+          finish();
+        }
+      };
+      setTimeout(check, Math.max(4000, clean.length * 130));
     }
     muteBtn.onclick = () => {
       muted = !muted;
