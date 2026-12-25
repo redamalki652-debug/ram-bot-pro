@@ -107,23 +107,23 @@ st.markdown("""
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
 .st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
-.st-key-chatbar {position:fixed !important; bottom:56px !important; left:8px !important; right:8px !important;
-  width:calc(100vw - 16px) !important; max-width:720px !important; margin:0 auto !important; z-index:999 !important;
-  background:white !important; border-radius:999px !important; padding:4px 6px !important;
+.st-key-chatbar {position:fixed !important; bottom:56px !important; left:12px !important; right:12px !important;
+  width:calc(100vw - 24px) !important; max-width:700px !important; margin:0 auto !important; z-index:999 !important;
+  background:white !important; border-radius:999px !important; padding:4px 10px 4px 6px !important;
   box-shadow:0 4px 24px rgba(0,0,0,0.25) !important; overflow:hidden !important;}
 .st-key-chatbar > div {width:100% !important;}
 .st-key-chatbar [data-testid="stHorizontalBlock"] {display:flex !important; flex-wrap:nowrap !important;
   gap:0 !important; align-items:center !important; width:100% !important;}
-.st-key-chatbar [data-testid="stHorizontalBlock"] > div {min-width:0 !important; width:36px !important;
-  max-width:36px !important; flex:0 0 36px !important; padding:0 !important;}
+.st-key-chatbar [data-testid="stHorizontalBlock"] > div {min-width:0 !important; width:34px !important;
+  max-width:34px !important; flex:0 0 34px !important; padding:0 !important;}
 .st-key-chatbar [data-testid="stHorizontalBlock"] > div:nth-child(3) {width:auto !important;
   max-width:none !important; flex:1 1 0 !important; min-width:0 !important;}
-.st-key-chatbar div.stButton > button {width:36px !important; height:40px !important; min-height:40px !important;
-  min-width:36px !important; border-radius:50% !important; padding:0 !important; font-size:1.2rem !important;
+.st-key-chatbar div.stButton > button {width:34px !important; height:40px !important; min-height:40px !important;
+  min-width:34px !important; border-radius:50% !important; padding:0 !important; font-size:1.2rem !important;
   line-height:1 !important; background:transparent !important; border:none !important; color:#111 !important;
   box-shadow:none !important;}
 .st-key-chatbar [data-testid="stHorizontalBlock"] > div:first-child div.stButton > button {
-  background:#1a73e8 !important; color:white !important; height:36px !important; min-height:36px !important;}
+  background:#1a73e8 !important; color:white !important; height:34px !important; min-height:34px !important;}
 .st-key-chatbar [data-testid="stTextInput"], .st-key-chatbar [data-testid="stTextInput"] > div {
   width:100% !important; min-width:0 !important; background:transparent !important;}
 .st-key-chatbar [data-testid="stTextInput"] input {border:none !important; background:transparent !important;
@@ -499,8 +499,8 @@ if st.session_state.show_call:
     const status = document.getElementById("status");
     const muteBtn = document.getElementById("mute");
     muteBtn.innerHTML = MIC_ON;
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let rec = null;
+    let stream = null, recorder = null, chunks = [], analyser = null, audioCtx = null;
+    let heardSpeech = false, silenceSince = null, recordStart = 0;
     async function groqOne(model, messages) {
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method:"POST",
@@ -508,9 +508,7 @@ if st.session_state.show_call:
         body: JSON.stringify({model:model, messages:messages, max_tokens:150, temperature:0.7})
       });
       const data = await r.json();
-      if (!r.ok || !data.choices) {
-        throw new Error((data.error && data.error.message) || ("HTTP " + r.status));
-      }
+      if (!r.ok || !data.choices) throw new Error((data.error && data.error.message) || ("HTTP " + r.status));
       return data.choices[0].message.content;
     }
     async function groq(messages) {
@@ -522,7 +520,7 @@ if st.session_state.show_call:
       throw lastErr;
     }
     async function ask(text) {
-      if (busy) return;
+      if (busy || !text.trim()) return;
       busy = true;
       status.textContent = "سمعتك: " + text;
       history.push({role:"user", content:text});
@@ -530,10 +528,7 @@ if st.session_state.show_call:
         const reply = await groq(history);
         history.push({role:"assistant", content:reply});
         speak(reply);
-      } catch(err) {
-        busy = false;
-        status.textContent = "خطأ: " + err.message;
-      }
+      } catch(err) { busy = false; status.textContent = "خطأ: " + err.message; }
     }
     async function askImage(dataUrl) {
       if (busy) return;
@@ -549,28 +544,67 @@ if st.session_state.show_call:
         speak(reply);
       } catch(err) { busy = false; status.textContent = "خطأ: " + err.message; }
     }
-    function listen() {
-      if (!active || muted || rec) return;
-      if (!SR) { status.textContent = "المتصفح ما كيدعمش الهضرة، جرب Chrome"; return; }
-      rec = new SR();
-      rec.lang = "ar-MA"; rec.interimResults = false; rec.continuous = true;
-      if (!busy) status.textContent = "كنسمعك... هضر";
-      rec.onresult = (e) => {
-        if (muted || speaking || busy) return;
-        const last = e.results[e.results.length - 1];
-        if (last.isFinal) ask(last[0].transcript);
-      };
-      rec.onerror = (e) => {
-        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-          status.textContent = "الميكرو محبوس، سمح بيه في المتصفح الفوق";
-          active = false;
+    async function transcribe(blob) {
+      const form = new FormData();
+      form.append("file", blob, "audio.webm");
+      form.append("model", "whisper-large-v3-turbo");
+      form.append("language", "ar");
+      const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+        method:"POST",
+        headers:{"Authorization":"Bearer " + KEY},
+        body: form
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error((data.error && data.error.message) || ("HTTP " + r.status));
+      return data.text || "";
+    }
+    function startRecording() {
+      if (!active || muted || speaking || busy || !stream) return;
+      chunks = []; heardSpeech = false; silenceSince = null; recordStart = Date.now();
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      recorder.onstop = async () => {
+        const blob = new Blob(chunks, {type: recorder.mimeType || "audio/webm"});
+        if (active && heardSpeech && blob.size > 2000) {
+          try {
+            const text = await transcribe(blob);
+            if (text.trim()) { ask(text); return; }
+          } catch(err) { status.textContent = "خطأ: " + err.message; }
         }
+        if (active && !muted && !speaking && !busy) startRecording();
       };
-      rec.onend = () => {
-        rec = null;
-        if (active && !muted) setTimeout(listen, 300);
-      };
-      try { rec.start(); } catch(e) { rec = null; }
+      recorder.start();
+      status.textContent = "كنسمعك... هضر";
+      watchVolume();
+    }
+    function watchVolume() {
+      if (!recorder || recorder.state !== "recording") return;
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (const v of data) sum += Math.abs(v - 128);
+      const level = sum / data.length;
+      const now = Date.now();
+      if (level > 6) { heardSpeech = true; silenceSince = null; }
+      else if (heardSpeech) {
+        if (!silenceSince) silenceSince = now;
+        if (now - silenceSince > 1100) { recorder.stop(); return; }
+      }
+      if (now - recordStart > 20000) { recorder.stop(); return; }
+      setTimeout(watchVolume, 100);
+    }
+    async function startMic() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({audio:true});
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioCtx.createMediaStreamSource(stream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 512;
+        source.connect(analyser);
+        startRecording();
+      } catch(e) {
+        status.textContent = "الميكرو محبوس، سمح بيه في المتصفح الفوق";
+      }
     }
     function speak(text) {
       speaking = true;
@@ -579,21 +613,23 @@ if st.session_state.show_call:
       u.lang = "ar-MA"; u.volume = 1; u.rate = 1.05;
       const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith("ar"));
       if (v) u.voice = v;
-      u.onend = () => { speaking = false; busy = false; status.textContent = "كنسمعك... هضر"; };
-      u.onerror = () => { speaking = false; busy = false; };
+      u.onend = () => { speaking = false; busy = false; startRecording(); };
+      u.onerror = () => { speaking = false; busy = false; startRecording(); };
       speechSynthesis.speak(u);
     }
     muteBtn.onclick = () => {
       muted = !muted;
       muteBtn.innerHTML = muted ? MIC_OFF : MIC_ON;
+      if (stream) stream.getAudioTracks().forEach(t => t.enabled = !muted);
       if (muted) {
-        if (rec) try { rec.stop(); } catch(e) {}
+        if (recorder && recorder.state === "recording") recorder.stop();
         status.textContent = "الميكرو مقطوع";
-      } else { listen(); }
+      } else { startRecording(); }
     };
     document.getElementById("close").onclick = () => {
       active = false; speaking = false;
-      if (rec) try { rec.stop(); } catch(e) {}
+      if (recorder && recorder.state === "recording") recorder.stop();
+      if (stream) stream.getTracks().forEach(t => t.stop());
       speechSynthesis.cancel();
       try { window.parent.location.reload(); }
       catch(e) { status.textContent = "تسالات المكالمة، عاود حمل الصفحة باش ترجع"; }
@@ -614,7 +650,7 @@ if st.session_state.show_call:
       reader.readAsDataURL(file.files[0]);
     };
     speechSynthesis.getVoices();
-    listen();
+    startMic();
     </script>
     """
     call_html = call_html.replace("__KEY__", json.dumps(GROQ_KEY))
