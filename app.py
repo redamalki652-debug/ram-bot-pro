@@ -528,7 +528,11 @@ if st.session_state.show_call:
         const reply = await groq(history);
         history.push({role:"assistant", content:reply});
         speak(reply);
-      } catch(err) { busy = false; status.textContent = "خطأ: " + err.message; }
+      } catch(err) {
+        busy = false;
+        status.textContent = "خطأ: " + err.message;
+        startRecording();
+      }
     }
     async function askImage(dataUrl) {
       if (busy) return;
@@ -542,7 +546,11 @@ if st.session_state.show_call:
             {type:"image_url", image_url:{url:dataUrl}}]}]);
         history.push({role:"assistant", content:reply});
         speak(reply);
-      } catch(err) { busy = false; status.textContent = "خطأ: " + err.message; }
+      } catch(err) {
+        busy = false;
+        status.textContent = "خطأ: " + err.message;
+        startRecording();
+      }
     }
     async function transcribe(blob) {
       const form = new FormData();
@@ -560,12 +568,13 @@ if st.session_state.show_call:
     }
     function startRecording() {
       if (!active || muted || speaking || busy || !stream) return;
+      if (recorder && recorder.state === "recording") return;
       chunks = []; heardSpeech = false; silenceSince = null; recordStart = Date.now();
       recorder = new MediaRecorder(stream);
       recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
       recorder.onstop = async () => {
         const blob = new Blob(chunks, {type: recorder.mimeType || "audio/webm"});
-        if (active && heardSpeech && blob.size > 2000) {
+        if (active && heardSpeech && blob.size > 2000 && !muted) {
           try {
             const text = await transcribe(blob);
             if (text.trim()) { ask(text); return; }
@@ -609,13 +618,23 @@ if st.session_state.show_call:
     function speak(text) {
       speaking = true;
       status.textContent = "RAM Bot كيهضر...";
-      const u = new SpeechSynthesisUtterance(text.replace(/[*#_`]/g, ""));
+      speechSynthesis.cancel();
+      const clean = text.replace(/[*#_`]/g, "");
+      const u = new SpeechSynthesisUtterance(clean);
       u.lang = "ar-MA"; u.volume = 1; u.rate = 1.05;
       const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith("ar"));
       if (v) u.voice = v;
-      u.onend = () => { speaking = false; busy = false; startRecording(); };
-      u.onerror = () => { speaking = false; busy = false; startRecording(); };
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        speaking = false; busy = false;
+        startRecording();
+      };
+      u.onend = finish;
+      u.onerror = finish;
       speechSynthesis.speak(u);
+      setTimeout(finish, Math.max(3000, clean.length * 110));
     }
     muteBtn.onclick = () => {
       muted = !muted;
