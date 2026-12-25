@@ -459,6 +459,7 @@ if st.session_state.show_call:
     today_str, _ = get_today_info()
     call_html = """
     <style>
+    * {box-sizing:border-box;}
     body {margin:0; font-family:sans-serif; text-align:center; background:transparent;}
     .star {width:260px; height:260px; margin:30px auto 10px auto;
       clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
@@ -467,14 +468,14 @@ if st.session_state.show_call:
     @keyframes sea {from {background-position:50% 0%; transform:scale(1);}
       to {background-position:50% 100%; transform:scale(1.06);}}
     #status {color:white; font-size:18px; font-weight:bold; min-height:30px; padding:0 10px;}
-    .bar {display:flex; align-items:center; gap:8px; padding:10px 6px;}
+    .bar {display:flex; align-items:center; gap:8px; padding:10px;}
     .btn {width:56px; height:56px; min-width:56px; border-radius:50%; border:none;
       font-size:24px; cursor:pointer; display:flex; align-items:center; justify-content:center;}
     #close {background:black; color:white;}
     #mute {background:white; color:black;}
-    .pill {flex:1; display:flex; align-items:center; background:white;
+    .pill {flex:1; min-width:0; display:flex; align-items:center; background:white;
       border-radius:999px; height:56px; padding:0 6px 0 16px;}
-    .pill input {flex:1; border:none; outline:none; font-size:17px; min-width:0;}
+    .pill input {flex:1; border:none; outline:none; font-size:17px; min-width:0; width:100%;}
     #plus {width:44px; height:44px; min-width:44px; border-radius:50%; border:none;
       background:transparent; font-size:28px; cursor:pointer;}
     </style>
@@ -502,10 +503,12 @@ if st.session_state.show_call:
     let stream = null, recorder = null, chunks = [], analyser = null, audioCtx = null;
     let heardSpeech = false, silenceSince = null, recordStart = 0;
     async function groqOne(model, messages) {
+      const body = {model:model, messages:messages, max_tokens:800, temperature:0.7};
+      if (model.includes("gpt-oss")) body.reasoning_effort = "low";
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method:"POST",
         headers:{"Content-Type":"application/json", "Authorization":"Bearer " + KEY},
-        body: JSON.stringify({model:model, messages:messages, max_tokens:120, temperature:0.7})
+        body: JSON.stringify(body)
       });
       const data = await r.json();
       if (!r.ok || !data.choices) throw new Error((data.error && data.error.message) || ("HTTP " + r.status));
@@ -514,7 +517,7 @@ if st.session_state.show_call:
     async function groq(messages) {
       const short = [messages[0]].concat(messages.slice(-8));
       let lastErr = null;
-      for (const model of ["openai/gpt-oss-20b", "llama-3.1-8b-instant"]) {
+      for (const model of ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]) {
         try {
           const reply = await groqOne(model, short);
           if (reply && reply.trim()) return reply;
@@ -561,7 +564,7 @@ if st.session_state.show_call:
       form.append("model", "whisper-large-v3");
       form.append("language", "ar");
       form.append("temperature", "0");
-      form.append("prompt", "السلام عليكم، واش كتعرف ميسي؟ واش كتعرف رونالدو؟ هضرة بالدارجة المغربية على الكورة: ميسي، رونالدو، مبابي، هالاند، برشلونة، ريال مدريد، المنتخب المغربي. رضا مالكي، RAM Bot.");
+      form.append("prompt", "السلام عليكم، واش كتعرف ميسي؟ فين كيلعب ميسي؟ واش كتعرف رونالدو؟ هضرة بالدارجة المغربية على الكورة: ميسي، رونالدو، مبابي، هالاند، برشلونة، ريال مدريد، المنتخب المغربي. رضا مالكي، RAM Bot.");
       const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
         method:"POST",
         headers:{"Authorization":"Bearer " + KEY},
