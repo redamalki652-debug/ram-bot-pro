@@ -495,7 +495,7 @@ if st.session_state.show_call:
     const MIC_ON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>';
     const MIC_OFF = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/><line x1="3" y1="3" x2="21" y2="21" stroke="black" stroke-width="2"/></svg>';
     let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية، جاوب في جملة ولا جوج قصار بالدارجة، دغيا وطبيعي."}];
-    let active = true, speaking = false, muted = false, busy = false, speakId = 0;
+    let active = true, speaking = false, muted = false, busy = false, speakId = 0, busySince = 0;
     const status = document.getElementById("status");
     const muteBtn = document.getElementById("mute");
     muteBtn.innerHTML = MIC_ON;
@@ -505,17 +505,18 @@ if st.session_state.show_call:
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method:"POST",
         headers:{"Content-Type":"application/json", "Authorization":"Bearer " + KEY},
-        body: JSON.stringify({model:model, messages:messages, max_tokens:150, temperature:0.7})
+        body: JSON.stringify({model:model, messages:messages, max_tokens:120, temperature:0.7})
       });
       const data = await r.json();
       if (!r.ok || !data.choices) throw new Error((data.error && data.error.message) || ("HTTP " + r.status));
       return data.choices[0].message.content;
     }
     async function groq(messages) {
+      const short = [messages[0]].concat(messages.slice(-8));
       let lastErr = null;
-      for (const model of ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.1-8b-instant"]) {
+      for (const model of ["openai/gpt-oss-20b", "llama-3.1-8b-instant"]) {
         try {
-          const reply = await groqOne(model, messages);
+          const reply = await groqOne(model, short);
           if (reply && reply.trim()) return reply;
         } catch(e) { lastErr = e; }
       }
@@ -523,7 +524,7 @@ if st.session_state.show_call:
     }
     async function ask(text) {
       if (busy || !text.trim()) return;
-      busy = true;
+      busy = true; busySince = Date.now();
       status.textContent = "سمعتك: " + text;
       history.push({role:"user", content:text});
       try {
@@ -538,7 +539,7 @@ if st.session_state.show_call:
     }
     async function askImage(dataUrl) {
       if (busy) return;
-      busy = true;
+      busy = true; busySince = Date.now();
       status.textContent = "كنشوف التصويرة...";
       try {
         const reply = await groqOne("meta-llama/llama-4-scout-17b-16e-instruct", [
@@ -557,8 +558,10 @@ if st.session_state.show_call:
     async function transcribe(blob) {
       const form = new FormData();
       form.append("file", blob, "audio.webm");
-      form.append("model", "whisper-large-v3-turbo");
+      form.append("model", "whisper-large-v3");
       form.append("language", "ar");
+      form.append("temperature", "0");
+      form.append("prompt", "السلام عليكم، واش كتعرف ميسي؟ واش كتعرف رونالدو؟ هضرة بالدارجة المغربية على الكورة: ميسي، رونالدو، مبابي، هالاند، برشلونة، ريال مدريد، المنتخب المغربي. رضا مالكي، RAM Bot.");
       const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
         method:"POST",
         headers:{"Authorization":"Bearer " + KEY},
@@ -566,17 +569,22 @@ if st.session_state.show_call:
       });
       const data = await r.json();
       if (!r.ok) throw new Error((data.error && data.error.message) || ("HTTP " + r.status));
-      return data.text || "";
+      let text = (data.text || "").trim();
+      const bad = ["gracias", "subtitulos", "subtítulos", "amara.org", "thank you for watching", "thanks for watching", "اشتركوا في القناة", "لا تنسوا الاشتراك"];
+      if (bad.some(b => text.toLowerCase().includes(b))) return "";
+      if (!/[\\u0600-\\u06FF]/.test(text)) return "";
+      return text;
     }
     function startRecording() {
       if (!active || muted || speaking || busy || !stream) return;
       if (recorder && recorder.state === "recording") return;
+      if (stream) stream.getAudioTracks().forEach(t => t.enabled = true);
       chunks = []; heardSpeech = false; silenceSince = null; recordStart = Date.now();
       recorder = new MediaRecorder(stream);
       recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
       recorder.onstop = async () => {
         const blob = new Blob(chunks, {type: recorder.mimeType || "audio/webm"});
-        if (active && heardSpeech && blob.size > 2000 && !muted) {
+        if (active && heardSpeech && blob.size > 3000 && !muted) {
           try {
             const text = await transcribe(blob);
             if (text.trim()) { ask(text); return; }
@@ -596,17 +604,17 @@ if st.session_state.show_call:
       for (const v of data) sum += Math.abs(v - 128);
       const level = sum / data.length;
       const now = Date.now();
-      if (level > 6) { heardSpeech = true; silenceSince = null; }
+      if (level > 7) { heardSpeech = true; silenceSince = null; }
       else if (heardSpeech) {
         if (!silenceSince) silenceSince = now;
-        if (now - silenceSince > 1100) { recorder.stop(); return; }
+        if (now - silenceSince > 1200) { recorder.stop(); return; }
       }
       if (now - recordStart > 20000) { recorder.stop(); return; }
       setTimeout(watchVolume, 100);
     }
     async function startMic() {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({audio:true});
+        stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}});
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         const source = audioCtx.createMediaStreamSource(stream);
         analyser = audioCtx.createAnalyser();
@@ -619,6 +627,7 @@ if st.session_state.show_call:
     }
     function speak(text) {
       speaking = true;
+      if (stream) stream.getAudioTracks().forEach(t => t.enabled = false);
       const myId = ++speakId;
       const clean = text.replace(/[*#_`]/g, "").trim() || "واخا";
       status.textContent = clean;
@@ -646,6 +655,16 @@ if st.session_state.show_call:
       };
       setTimeout(check, Math.max(4000, clean.length * 130));
     }
+    setInterval(() => {
+      if (!active || muted) return;
+      if (busy && !speechSynthesis.speaking && Date.now() - busySince > 20000) {
+        busy = false; speaking = false;
+        startRecording();
+      }
+      if (!busy && !speaking && stream && (!recorder || recorder.state !== "recording")) {
+        startRecording();
+      }
+    }, 3000);
     muteBtn.onclick = () => {
       muted = !muted;
       muteBtn.innerHTML = muted ? MIC_OFF : MIC_ON;
