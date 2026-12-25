@@ -50,6 +50,7 @@ def remember_login(data, username=None):
     email = data["user"].get("email", "")
     st.session_state.username = username or email.split("@")[0]
     if data.get("refresh_token"):
+        st.session_state.refresh_token = data["refresh_token"]
         try: st.query_params["rt"] = data["refresh_token"]
         except: pass
 def restore_login():
@@ -67,6 +68,35 @@ def restore_login():
             try: del st.query_params["rt"]
             except: pass
     except: pass
+def login_memory_js():
+    if st.session_state.get("clear_login"):
+        st.session_state.clear_login = False
+        components.html("""<script>
+        try { window.parent.localStorage.removeItem("rambot_rt"); } catch(e) {}
+        try { localStorage.removeItem("rambot_rt"); } catch(e) {}
+        </script>""", height=0)
+        return
+    rt = st.session_state.get("refresh_token")
+    if st.session_state.get("user_id") and rt:
+        components.html(f"""<script>
+        try {{ window.parent.localStorage.setItem("rambot_rt", {json.dumps(rt)}); }} catch(e) {{}}
+        try {{ localStorage.setItem("rambot_rt", {json.dumps(rt)}); }} catch(e) {{}}
+        </script>""", height=0)
+    elif not st.session_state.get("user_id"):
+        components.html("""<script>
+        try {
+          const url = new URL(window.parent.location.href);
+          if (!url.searchParams.get("rt")) {
+            let rt = null;
+            try { rt = window.parent.localStorage.getItem("rambot_rt"); } catch(e) {}
+            if (!rt) { try { rt = localStorage.getItem("rambot_rt"); } catch(e) {} }
+            if (rt) {
+              url.searchParams.set("rt", rt);
+              window.parent.location.href = url.toString();
+            }
+          }
+        } catch(e) {}
+        </script>""", height=0)
 def load_conversations():
     if st.session_state.get("conv_cache") is not None:
         return st.session_state.conv_cache
@@ -110,11 +140,13 @@ def delete_conversation(cid):
 
 for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_key": 0,
              "last_image": None, "last_audio_hash": None, "last_topic": "",
-             "user_id": None, "username": None, "access_token": None,
+             "user_id": None, "username": None, "access_token": None, "refresh_token": None,
+             "clear_login": False,
              "conversation_id": None, "auth_mode": None, "conv_cache": None,
              "show_plus": False, "show_mic": False, "show_call": False}.items():
     if k not in st.session_state: st.session_state[k] = v
 restore_login()
+login_memory_js()
 
 st.markdown("""
 <style>
@@ -207,9 +239,10 @@ if not st.session_state.show_call:
             delete_conversation(st.session_state.conversation_id)
             st.session_state.messages = []; st.session_state.conversation_id = None; st.rerun()
         if st.button("🚪 خروج", use_container_width=True):
-            for k in ["user_id", "username", "access_token", "conversation_id"]:
+            for k in ["user_id", "username", "access_token", "refresh_token", "conversation_id"]:
                 st.session_state[k] = None
             st.session_state.messages = []; st.session_state.conv_cache = None
+            st.session_state.clear_login = True
             try: st.query_params.clear()
             except: pass
             st.rerun()
@@ -493,8 +526,6 @@ if st.session_state.show_call:
     @keyframes sea {from {background-position:50% 0%; transform:scale(1);}
       to {background-position:50% 100%; transform:scale(1.06);}}
     #status {color:white; font-size:18px; font-weight:bold; min-height:26px; padding:0 10px;}
-    #heard {color:#ffe082; font-size:16px; min-height:24px; padding:2px 10px;}
-    #reply {color:white; font-size:17px; min-height:26px; padding:2px 10px;}
     .bar {display:flex; align-items:center; gap:8px; padding:10px;}
     .btn {width:56px; height:56px; min-width:56px; border-radius:50%; border:none;
       font-size:24px; cursor:pointer; display:flex; align-items:center; justify-content:center;}
@@ -508,8 +539,6 @@ if st.session_state.show_call:
     </style>
     <div class="star"></div>
     <div id="status">كنسمعك... هضر</div>
-    <div id="heard"></div>
-    <div id="reply"></div>
     <div class="bar">
       <button class="btn" id="close">✕</button>
       <button class="btn" id="mute"></button>
@@ -526,9 +555,8 @@ if st.session_state.show_call:
     const MIC_OFF = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/><line x1="3" y1="3" x2="21" y2="21" stroke="black" stroke-width="2"/></svg>';
     let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية. جاوب غير على آخر سؤال في جملة وحدة قصيرة بالدارجة. إلا بدل المستخدم الموضوع، نسى الموضوع القديم نهائيا وجاوب غير على الموضوع الجديد. ما تخلطش جوج مواضيع، ما تعاودش الهضرة، وسالي وسكت."}];
     let active = true, speaking = false, muted = false, busy = false, speakId = 0, busySince = 0;
+    let pendingText = "", pendingTimer = null, lastAsked = "", lastAskedAt = 0;
     const status = document.getElementById("status");
-    const heardBox = document.getElementById("heard");
-    const replyBox = document.getElementById("reply");
     const muteBtn = document.getElementById("mute");
     muteBtn.innerHTML = MIC_ON;
     let recognition = null, listening = false;
@@ -556,9 +584,11 @@ if st.session_state.show_call:
       throw lastErr || new Error("جواب خاوي");
     }
     async function ask(text) {
-      if (busy || !text.trim()) return;
+      text = (text || "").trim();
+      if (busy || !text) return;
+      if (text === lastAsked && Date.now() - lastAskedAt < 8000) return;
+      lastAsked = text; lastAskedAt = Date.now();
       busy = true; busySince = Date.now();
-      heardBox.textContent = "سمعتك: " + text;
       status.textContent = "كنفكر...";
       history.push({role:"user", content:text});
       try {
@@ -568,7 +598,6 @@ if st.session_state.show_call:
       } catch(err) {
         busy = false;
         status.textContent = "خطأ: " + err.message;
-        startRecording();
       }
     }
     async function askImage(dataUrl) {
@@ -586,7 +615,6 @@ if st.session_state.show_call:
       } catch(err) {
         busy = false;
         status.textContent = "خطأ: " + err.message;
-        startRecording();
       }
     }
     function startRecording() {
@@ -606,8 +634,17 @@ if st.session_state.show_call:
             if (res.isFinal) finalText += res[0].transcript;
             else interim += res[0].transcript;
           }
-          if (interim) heardBox.textContent = "سمعتك: " + interim;
-          if (finalText.trim()) ask(finalText.trim());
+          if (finalText.trim()) {
+            clearTimeout(pendingTimer); pendingText = "";
+            ask(finalText.trim());
+          } else if (interim.trim()) {
+            pendingText = interim.trim();
+            clearTimeout(pendingTimer);
+            pendingTimer = setTimeout(() => {
+              const t = pendingText; pendingText = "";
+              if (t && !busy && !speaking) ask(t);
+            }, 1200);
+          }
         };
         recognition.onerror = (e) => {
           if (e.error === "not-allowed" || e.error === "service-not-allowed") {
@@ -629,7 +666,6 @@ if st.session_state.show_call:
       speaking = true; busySince = Date.now();
       const myId = ++speakId;
       const clean = text.replace(/[*#_`]/g, "").trim() || "واخا";
-      replyBox.textContent = clean;
       status.textContent = "كنهضر...";
       let done = false;
       const finish = () => {
@@ -705,7 +741,7 @@ if st.session_state.show_call:
     """
     call_html = call_html.replace("__KEY__", json.dumps(GROQ_KEY))
     call_html = call_html.replace("__SYSTEM__", json.dumps(get_system_prompt(today_str)))
-    components.html(call_html, height=560)
+    components.html(call_html, height=480)
     st.stop()
 
 for msg in st.session_state.messages:
