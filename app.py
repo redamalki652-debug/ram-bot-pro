@@ -110,20 +110,20 @@ div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-we
 .st-key-chatbar {position:fixed !important; bottom:56px !important; left:8px !important; right:8px !important;
   width:calc(100vw - 16px) !important; max-width:720px !important; margin:0 auto !important; z-index:999 !important;
   background:white !important; border-radius:999px !important; padding:4px 6px !important;
-  box-shadow:0 4px 24px rgba(0,0,0,0.25) !important;}
+  box-shadow:0 4px 24px rgba(0,0,0,0.25) !important; overflow:hidden !important;}
 .st-key-chatbar > div {width:100% !important;}
 .st-key-chatbar [data-testid="stHorizontalBlock"] {display:flex !important; flex-wrap:nowrap !important;
-  gap:2px !important; align-items:center !important; width:100% !important;}
-.st-key-chatbar [data-testid="stHorizontalBlock"] > div {min-width:0 !important; width:40px !important;
-  max-width:40px !important; flex:0 0 40px !important; padding:0 !important;}
+  gap:0 !important; align-items:center !important; width:100% !important;}
+.st-key-chatbar [data-testid="stHorizontalBlock"] > div {min-width:0 !important; width:36px !important;
+  max-width:36px !important; flex:0 0 36px !important; padding:0 !important;}
 .st-key-chatbar [data-testid="stHorizontalBlock"] > div:nth-child(3) {width:auto !important;
-  max-width:none !important; flex:1 1 0 !important;}
-.st-key-chatbar div.stButton > button {width:40px !important; height:40px !important; min-height:40px !important;
-  min-width:40px !important; border-radius:50% !important; padding:0 !important; font-size:1.05rem !important;
+  max-width:none !important; flex:1 1 0 !important; min-width:0 !important;}
+.st-key-chatbar div.stButton > button {width:36px !important; height:40px !important; min-height:40px !important;
+  min-width:36px !important; border-radius:50% !important; padding:0 !important; font-size:1.2rem !important;
   line-height:1 !important; background:transparent !important; border:none !important; color:#111 !important;
   box-shadow:none !important;}
 .st-key-chatbar [data-testid="stHorizontalBlock"] > div:first-child div.stButton > button {
-  background:#1a73e8 !important; color:white !important;}
+  background:#1a73e8 !important; color:white !important; height:36px !important; min-height:36px !important;}
 .st-key-chatbar [data-testid="stTextInput"], .st-key-chatbar [data-testid="stTextInput"] > div {
   width:100% !important; min-width:0 !important; background:transparent !important;}
 .st-key-chatbar [data-testid="stTextInput"] input {border:none !important; background:transparent !important;
@@ -466,7 +466,7 @@ if st.session_state.show_call:
       background-size:100% 220%; animation: sea 3s ease-in-out infinite alternate;}
     @keyframes sea {from {background-position:50% 0%; transform:scale(1);}
       to {background-position:50% 100%; transform:scale(1.06);}}
-    #status {color:white; font-size:20px; font-weight:bold; min-height:30px;}
+    #status {color:white; font-size:18px; font-weight:bold; min-height:30px; padding:0 10px;}
     .bar {display:flex; align-items:center; gap:8px; padding:10px 6px;}
     .btn {width:56px; height:56px; min-width:56px; border-radius:50%; border:none;
       font-size:24px; cursor:pointer; display:flex; align-items:center; justify-content:center;}
@@ -501,14 +501,25 @@ if st.session_state.show_call:
     muteBtn.innerHTML = MIC_ON;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let rec = null;
-    async function groq(model, messages) {
+    async function groqOne(model, messages) {
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method:"POST",
         headers:{"Content-Type":"application/json", "Authorization":"Bearer " + KEY},
         body: JSON.stringify({model:model, messages:messages, max_tokens:150, temperature:0.7})
       });
       const data = await r.json();
+      if (!r.ok || !data.choices) {
+        throw new Error((data.error && data.error.message) || ("HTTP " + r.status));
+      }
       return data.choices[0].message.content;
+    }
+    async function groq(messages) {
+      let lastErr = null;
+      for (const model of ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.1-8b-instant"]) {
+        try { return await groqOne(model, messages); }
+        catch(e) { lastErr = e; }
+      }
+      throw lastErr;
     }
     async function ask(text) {
       if (busy) return;
@@ -516,31 +527,34 @@ if st.session_state.show_call:
       status.textContent = "سمعتك: " + text;
       history.push({role:"user", content:text});
       try {
-        const reply = await groq("llama-3.1-8b-instant", history);
+        const reply = await groq(history);
         history.push({role:"assistant", content:reply});
         speak(reply);
-      } catch(err) { busy = false; status.textContent = "وقع خطأ، عاود"; }
+      } catch(err) {
+        busy = false;
+        status.textContent = "خطأ: " + err.message;
+      }
     }
     async function askImage(dataUrl) {
       if (busy) return;
       busy = true;
       status.textContent = "كنشوف التصويرة...";
       try {
-        const reply = await groq("meta-llama/llama-4-scout-17b-16e-instruct", [
+        const reply = await groqOne("meta-llama/llama-4-scout-17b-16e-instruct", [
           {role:"system", content: SYSTEM + " جاوب قصير بالدارجة."},
           {role:"user", content:[
             {type:"text", text:"شنو كاين في هاد التصويرة؟"},
             {type:"image_url", image_url:{url:dataUrl}}]}]);
         history.push({role:"assistant", content:reply});
         speak(reply);
-      } catch(err) { busy = false; status.textContent = "ما قدرتش نشوف التصويرة"; }
+      } catch(err) { busy = false; status.textContent = "خطأ: " + err.message; }
     }
     function listen() {
       if (!active || muted || rec) return;
       if (!SR) { status.textContent = "المتصفح ما كيدعمش الهضرة، جرب Chrome"; return; }
       rec = new SR();
       rec.lang = "ar-MA"; rec.interimResults = false; rec.continuous = true;
-      status.textContent = "كنسمعك... هضر";
+      if (!busy) status.textContent = "كنسمعك... هضر";
       rec.onresult = (e) => {
         if (muted || speaking || busy) return;
         const last = e.results[e.results.length - 1];
@@ -671,7 +685,7 @@ with st.container(key="chatbar"):
         prompt = st.text_input("اسأل RAM Bot", placeholder="اسأل RAM Bot",
                                label_visibility="collapsed", key=f"main_{st.session_state.chat_key}")
     with c_plus:
-        if st.button("", icon=":material/add:"):
+        if st.button("+"):
             st.session_state.show_plus = not st.session_state.show_plus; st.rerun()
 
 if prompt:
