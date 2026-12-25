@@ -17,6 +17,11 @@ try:
     PYDUB_OK = True
 except:
     PYDUB_OK = False
+try:
+    from streamlit_cookies_controller import CookieController
+    cookies = CookieController()
+except:
+    cookies = None
 
 st.set_page_config(page_title="RAM Bot v1.0", page_icon="🤖", layout="centered")
 try:
@@ -55,8 +60,12 @@ def remember_login(data, username=None):
         except: pass
 def restore_login():
     if st.session_state.get("user_id"): return
+    rt = None
     try: rt = st.query_params.get("rt")
-    except: rt = None
+    except: pass
+    if not rt and cookies:
+        try: rt = cookies.get("rambot_rt")
+        except: rt = None
     if not rt: return
     try:
         r = requests.post(f"{SUPABASE_URL}/auth/v1/token?grant_type=refresh_token",
@@ -67,36 +76,24 @@ def restore_login():
         else:
             try: del st.query_params["rt"]
             except: pass
+            if cookies:
+                try: cookies.remove("rambot_rt")
+                except: pass
     except: pass
 def login_memory_js():
+    if not cookies:
+        return
     if st.session_state.get("clear_login"):
         st.session_state.clear_login = False
-        components.html("""<script>
-        try { window.parent.localStorage.removeItem("rambot_rt"); } catch(e) {}
-        try { localStorage.removeItem("rambot_rt"); } catch(e) {}
-        </script>""", height=0)
+        try: cookies.remove("rambot_rt")
+        except: pass
         return
     rt = st.session_state.get("refresh_token")
     if st.session_state.get("user_id") and rt:
-        components.html(f"""<script>
-        try {{ window.parent.localStorage.setItem("rambot_rt", {json.dumps(rt)}); }} catch(e) {{}}
-        try {{ localStorage.setItem("rambot_rt", {json.dumps(rt)}); }} catch(e) {{}}
-        </script>""", height=0)
-    elif not st.session_state.get("user_id"):
-        components.html("""<script>
-        try {
-          const url = new URL(window.parent.location.href);
-          if (!url.searchParams.get("rt")) {
-            let rt = null;
-            try { rt = window.parent.localStorage.getItem("rambot_rt"); } catch(e) {}
-            if (!rt) { try { rt = localStorage.getItem("rambot_rt"); } catch(e) {} }
-            if (rt) {
-              url.searchParams.set("rt", rt);
-              window.parent.location.href = url.toString();
-            }
-          }
-        } catch(e) {}
-        </script>""", height=0)
+        try:
+            if cookies.get("rambot_rt") != rt:
+                cookies.set("rambot_rt", rt, max_age=60 * 60 * 24 * 365)
+        except: pass
 def load_conversations():
     if st.session_state.get("conv_cache") is not None:
         return st.session_state.conv_cache
