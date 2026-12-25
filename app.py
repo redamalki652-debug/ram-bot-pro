@@ -495,7 +495,7 @@ if st.session_state.show_call:
     const SYSTEM = __SYSTEM__;
     const MIC_ON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>';
     const MIC_OFF = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/><line x1="3" y1="3" x2="21" y2="21" stroke="black" stroke-width="2"/></svg>';
-    let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية. جاوب غير على آخر سؤال، في جملة وحدة قصيرة بالدارجة. ما تعاودش الهضرة، ما تجبدش مواضيع قدام، ما تبدلش الموضوع، وسالي وسكت."}];
+    let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية. جاوب غير على آخر سؤال في جملة وحدة قصيرة بالدارجة. إلا بدل المستخدم الموضوع، نسى الموضوع القديم نهائيا وجاوب غير على الموضوع الجديد. ما تخلطش جوج مواضيع، ما تعاودش الهضرة، وسالي وسكت."}];
     let active = true, speaking = false, muted = false, busy = false, speakId = 0, busySince = 0;
     const status = document.getElementById("status");
     const muteBtn = document.getElementById("mute");
@@ -515,7 +515,7 @@ if st.session_state.show_call:
       return data.choices[0].message.content;
     }
     async function groq(messages) {
-      const short = [messages[0]].concat(messages.slice(-6));
+      const short = [messages[0]].concat(messages.slice(-2));
       let lastErr = null;
       for (const model of ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]) {
         try {
