@@ -44,6 +44,29 @@ def auth_request(path, username, password):
         return data, None
     except Exception as e:
         return None, str(e)
+def remember_login(data, username=None):
+    st.session_state.access_token = data["access_token"]
+    st.session_state.user_id = data["user"]["id"]
+    email = data["user"].get("email", "")
+    st.session_state.username = username or email.split("@")[0]
+    if data.get("refresh_token"):
+        try: st.query_params["rt"] = data["refresh_token"]
+        except: pass
+def restore_login():
+    if st.session_state.get("user_id"): return
+    try: rt = st.query_params.get("rt")
+    except: rt = None
+    if not rt: return
+    try:
+        r = requests.post(f"{SUPABASE_URL}/auth/v1/token?grant_type=refresh_token",
+                          headers=sb_headers(), json={"refresh_token": rt}, timeout=10)
+        data = r.json()
+        if r.status_code == 200 and data.get("access_token"):
+            remember_login(data)
+        else:
+            try: del st.query_params["rt"]
+            except: pass
+    except: pass
 def load_conversations():
     if st.session_state.get("conv_cache") is not None:
         return st.session_state.conv_cache
@@ -91,6 +114,7 @@ for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_ke
              "conversation_id": None, "auth_mode": None, "conv_cache": None,
              "show_plus": False, "show_mic": False, "show_call": False}.items():
     if k not in st.session_state: st.session_state[k] = v
+restore_login()
 
 st.markdown("""
 <style>
@@ -159,9 +183,7 @@ if not st.session_state.user_id:
                     st.error("❌ اسم المستخدم ولا كلمة السر غلط" if is_login else
                              "❌ هاد اسم المستخدم مأخوذ" if "already" in err.lower() else f"❌ {err}")
                 elif data.get("access_token"):
-                    st.session_state.access_token = data["access_token"]
-                    st.session_state.user_id = data["user"]["id"]
-                    st.session_state.username = username.strip().lower()
+                    remember_login(data, username.strip().lower())
                     st.session_state.auth_mode = None; st.rerun()
                 else:
                     st.success("✅ تصايب الحساب، دابا دخل من تسجيل الدخول")
@@ -187,7 +209,10 @@ if not st.session_state.show_call:
         if st.button("🚪 خروج", use_container_width=True):
             for k in ["user_id", "username", "access_token", "conversation_id"]:
                 st.session_state[k] = None
-            st.session_state.messages = []; st.session_state.conv_cache = None; st.rerun()
+            st.session_state.messages = []; st.session_state.conv_cache = None
+            try: st.query_params.clear()
+            except: pass
+            st.rerun()
 
 def add_message(role, content, image=None, audio=None):
     if role == "user" and not st.session_state.conversation_id:
@@ -461,13 +486,15 @@ if st.session_state.show_call:
     <style>
     * {box-sizing:border-box;}
     body {margin:0; font-family:sans-serif; text-align:center; background:transparent;}
-    .star {width:260px; height:260px; margin:30px auto 10px auto;
+    .star {width:220px; height:220px; margin:20px auto 10px auto;
       clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
       background: linear-gradient(180deg,#7ec8ff 0%,#1a73e8 45%,#ffffff 55%,#1a73e8 65%,#0b3d91 100%);
       background-size:100% 220%; animation: sea 3s ease-in-out infinite alternate;}
     @keyframes sea {from {background-position:50% 0%; transform:scale(1);}
       to {background-position:50% 100%; transform:scale(1.06);}}
-    #status {color:white; font-size:18px; font-weight:bold; min-height:30px; padding:0 10px;}
+    #status {color:white; font-size:18px; font-weight:bold; min-height:26px; padding:0 10px;}
+    #heard {color:#ffe082; font-size:16px; min-height:24px; padding:2px 10px;}
+    #reply {color:white; font-size:17px; min-height:26px; padding:2px 10px;}
     .bar {display:flex; align-items:center; gap:8px; padding:10px;}
     .btn {width:56px; height:56px; min-width:56px; border-radius:50%; border:none;
       font-size:24px; cursor:pointer; display:flex; align-items:center; justify-content:center;}
@@ -481,6 +508,8 @@ if st.session_state.show_call:
     </style>
     <div class="star"></div>
     <div id="status">كنسمعك... هضر</div>
+    <div id="heard"></div>
+    <div id="reply"></div>
     <div class="bar">
       <button class="btn" id="close">✕</button>
       <button class="btn" id="mute"></button>
@@ -498,6 +527,8 @@ if st.session_state.show_call:
     let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية. جاوب غير على آخر سؤال في جملة وحدة قصيرة بالدارجة. إلا بدل المستخدم الموضوع، نسى الموضوع القديم نهائيا وجاوب غير على الموضوع الجديد. ما تخلطش جوج مواضيع، ما تعاودش الهضرة، وسالي وسكت."}];
     let active = true, speaking = false, muted = false, busy = false, speakId = 0, busySince = 0;
     const status = document.getElementById("status");
+    const heardBox = document.getElementById("heard");
+    const replyBox = document.getElementById("reply");
     const muteBtn = document.getElementById("mute");
     muteBtn.innerHTML = MIC_ON;
     let stream = null, recorder = null, chunks = [], analyser = null, audioCtx = null;
@@ -528,7 +559,8 @@ if st.session_state.show_call:
     async function ask(text) {
       if (busy || !text.trim()) return;
       busy = true; busySince = Date.now();
-      status.textContent = "سمعتك: " + text;
+      heardBox.textContent = "سمعتك: " + text;
+      status.textContent = "كنفكر...";
       history.push({role:"user", content:text});
       try {
         const reply = await groq(history);
@@ -564,7 +596,7 @@ if st.session_state.show_call:
       form.append("model", "whisper-large-v3");
       form.append("language", "ar");
       form.append("temperature", "0");
-      form.append("prompt", "السلام عليكم، واش كتعرف ميسي؟ فين كيلعب ميسي؟ واش كتعرف رونالدو؟ هضرة بالدارجة المغربية على الكورة: ميسي، رونالدو، مبابي، هالاند، برشلونة، ريال مدريد، المنتخب المغربي. رضا مالكي، RAM Bot.");
+      form.append("prompt", "السلام عليكم، واش كتعرف ميسي؟ شكون هو زين الدين زيدان؟ واش كتعرف رونالدو؟ كريستيانو رونالدو، مبابي، هالاند، نيمار، صلاح، حكيمي، زياش، بونو، برشلونة، ريال مدريد، المنتخب المغربي، فرنسا، أمريكا. رضا مالكي، RAM Bot.");
       const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
         method:"POST",
         headers:{"Authorization":"Bearer " + KEY},
@@ -573,30 +605,35 @@ if st.session_state.show_call:
       const data = await r.json();
       if (!r.ok) throw new Error((data.error && data.error.message) || ("HTTP " + r.status));
       let text = (data.text || "").trim();
-      const bad = ["gracias", "subtitulos", "subtítulos", "amara.org", "thank you for watching", "thanks for watching", "اشتركوا في القناة", "لا تنسوا الاشتراك"];
+      const bad = ["gracias", "subtitulos", "subtítulos", "amara.org", "thank you for watching", "thanks for watching", "اشتركوا في القناة", "لا تنسوا الاشتراك", "نانسي"];
       if (bad.some(b => text.toLowerCase().includes(b))) return "";
       if (!/[\\u0600-\\u06FF]/.test(text)) return "";
       return text;
     }
     function startRecording() {
-      if (!active || muted || speaking || busy || !stream) return;
+      if (!active || muted || speaking || busy) return;
+      if (!stream || stream.getAudioTracks().some(t => t.readyState === "ended")) { startMic(); return; }
       if (window.currentAudio && !window.currentAudio.paused && !window.currentAudio.ended) return;
       if (recorder && recorder.state === "recording") return;
       chunks = []; heardSpeech = false; silenceSince = null; recordStart = Date.now();
-      recorder = new MediaRecorder(stream);
+      try { recorder = new MediaRecorder(stream); }
+      catch(e) { startMic(); return; }
       recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
       recorder.onstop = async () => {
         const blob = new Blob(chunks, {type: recorder.mimeType || "audio/webm"});
         if (active && heardSpeech && blob.size > 1500 && !muted) {
+          status.textContent = "كنسمع شنو قلتي...";
           try {
             const text = await transcribe(blob);
             if (text.trim()) { ask(text); return; }
+            status.textContent = "ما سمعتكش مزيان، عاود";
           } catch(err) { status.textContent = "خطأ: " + err.message; }
         }
-        if (active && !muted && !speaking && !busy) startRecording();
+        if (active && !muted && !speaking && !busy) setTimeout(startRecording, 300);
       };
+      recorder.onerror = () => { recorder = null; setTimeout(startRecording, 500); };
       recorder.start();
-      status.textContent = "كنسمعك... هضر";
+      if (status.textContent !== "ما سمعتكش مزيان، عاود") status.textContent = "كنسمعك... هضر";
       watchVolume();
     }
     function watchVolume() {
@@ -617,6 +654,7 @@ if st.session_state.show_call:
     }
     async function startMic() {
       try {
+        if (stream) stream.getTracks().forEach(t => t.stop());
         stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:false, autoGainControl:true}});
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === "suspended") await audioCtx.resume();
@@ -624,6 +662,7 @@ if st.session_state.show_call:
         analyser = audioCtx.createAnalyser();
         analyser.fftSize = 512;
         source.connect(analyser);
+        recorder = null;
         startRecording();
       } catch(e) {
         status.textContent = "الميكرو محبوس، سمح بيه في المتصفح الفوق";
@@ -633,12 +672,14 @@ if st.session_state.show_call:
       speaking = true; busySince = Date.now();
       const myId = ++speakId;
       const clean = text.replace(/[*#_`]/g, "").trim() || "واخا";
-      status.textContent = clean;
+      replyBox.textContent = clean;
+      status.textContent = "كنهضر...";
       let done = false;
       const finish = () => {
         if (done || myId !== speakId) return;
         done = true;
         speaking = false; busy = false;
+        status.textContent = "كنسمعك... هضر";
         setTimeout(startRecording, 400);
       };
       try {
@@ -667,11 +708,15 @@ if st.session_state.show_call:
     }
     setInterval(() => {
       if (!active || muted) return;
-      if (busy && Date.now() - busySince > 90000) {
+      if (busy && Date.now() - busySince > 60000) {
         busy = false; speaking = false;
+        status.textContent = "كنسمعك... هضر";
         startRecording();
       }
-      if (!busy && !speaking && stream && (!recorder || recorder.state !== "recording")) {
+      if (recorder && recorder.state === "recording" && Date.now() - recordStart > 25000) {
+        try { recorder.stop(); } catch(e) { recorder = null; }
+      }
+      if (!busy && !speaking && (!recorder || recorder.state !== "recording")) {
         startRecording();
       }
     }, 3000);
@@ -712,7 +757,7 @@ if st.session_state.show_call:
     """
     call_html = call_html.replace("__KEY__", json.dumps(GROQ_KEY))
     call_html = call_html.replace("__SYSTEM__", json.dumps(get_system_prompt(today_str)))
-    components.html(call_html, height=520)
+    components.html(call_html, height=560)
     st.stop()
 
 for msg in st.session_state.messages:
