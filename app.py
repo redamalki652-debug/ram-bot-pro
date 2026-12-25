@@ -5,7 +5,7 @@ from gtts import gTTS
 from io import BytesIO
 import speech_recognition as sr
 from langdetect import detect
-from datetime import datetime, timedelta
+from datetime import datetime
 import xml.etree.ElementTree as ET
 try:
     from zoneinfo import ZoneInfo
@@ -16,15 +16,8 @@ try:
     PYDUB_OK = True
 except:
     PYDUB_OK = False
-try:
-    from streamlit_cookies_controller import CookieController
-    cookies = CookieController()
-    COOKIES_OK = True
-except:
-    cookies = None
-    COOKIES_OK = False
 
-st.set_page_config(page_title="RAM Bot v1.0", page_icon="🤖", layout="centered")
+st.set_page_config(page_title="RAM Bot v1.0", page_icon="⭐", layout="centered")
 try:
     client = Groq(api_key=st.secrets["GROQ_KEY"])
 except:
@@ -35,7 +28,6 @@ if not SUPABASE_URL or not SUPABASE_KEY:
     st.error("🚨 زيد SUPABASE_URL و SUPABASE_KEY في Settings > Secrets"); st.stop()
 recognizer = sr.Recognizer()
 
-# ---------- Supabase ----------
 def sb_headers(token=None):
     return {"apikey": SUPABASE_KEY, "Authorization": f"Bearer {token or SUPABASE_KEY}", "Content-Type": "application/json"}
 def valid_username(u):
@@ -50,29 +42,6 @@ def auth_request(path, username, password):
         return data, None
     except Exception as e:
         return None, str(e)
-def refresh_session(refresh_token):
-    try:
-        r = requests.post(f"{SUPABASE_URL}/auth/v1/token?grant_type=refresh_token",
-                          headers=sb_headers(), json={"refresh_token": refresh_token}, timeout=10)
-        data = r.json()
-        return data if r.status_code == 200 and data.get("access_token") else None
-    except:
-        return None
-def save_login_cookie(data, username):
-    if COOKIES_OK and data.get("refresh_token"):
-        try:
-            expires = datetime.now() + timedelta(days=365)
-            cookies.set("ram_refresh", data["refresh_token"], expires=expires)
-            cookies.set("ram_username", username, expires=expires)
-        except:
-            pass
-def clear_login_cookie():
-    if COOKIES_OK:
-        try:
-            cookies.remove("ram_refresh")
-            cookies.remove("ram_username")
-        except:
-            pass
 def load_conversations():
     if st.session_state.get("conv_cache") is not None:
         return st.session_state.conv_cache
@@ -114,29 +83,12 @@ def delete_conversation(cid):
     except: pass
     st.session_state.conv_cache = None
 
-# ---------- Session ----------
 for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_key": 0,
              "last_image": None, "last_audio_hash": None, "last_topic": "",
              "user_id": None, "username": None, "access_token": None,
              "conversation_id": None, "auth_mode": None, "conv_cache": None,
-             "logged_out": False,
-             "show_plus": False, "show_mic": False}.items():
+             "show_plus": False, "show_mic": False, "show_call": False}.items():
     if k not in st.session_state: st.session_state[k] = v
-
-if not st.session_state.user_id and COOKIES_OK and not st.session_state.logged_out:
-    try:
-        all_cookies = cookies.getAll() or {}
-        saved_refresh = all_cookies.get("ram_refresh") or cookies.get("ram_refresh")
-        saved_username = all_cookies.get("ram_username") or cookies.get("ram_username")
-    except:
-        saved_refresh, saved_username = None, None
-    if saved_refresh and saved_username:
-        data = refresh_session(saved_refresh)
-        if data:
-            st.session_state.access_token = data["access_token"]
-            st.session_state.user_id = data["user"]["id"]
-            st.session_state.username = saved_username
-            save_login_cookie(data, saved_username)
 
 st.markdown("""
 <style>
@@ -153,36 +105,30 @@ st.markdown("""
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
 .st-key-chatbar, .st-key-chatbar * {box-sizing:border-box !important;}
-.st-key-chatbar {position:fixed !important; bottom:56px !important;
-  left:8px !important; right:8px !important; width:calc(100vw - 16px) !important;
-  max-width:720px !important; margin:0 auto !important; z-index:999 !important;
-  background:white !important; border-radius:999px !important;
-  padding:4px 6px !important; box-shadow:0 4px 24px rgba(0,0,0,0.25) !important;}
+.st-key-chatbar {position:fixed !important; bottom:56px !important; left:8px !important; right:8px !important;
+  width:calc(100vw - 16px) !important; max-width:720px !important; margin:0 auto !important; z-index:999 !important;
+  background:white !important; border-radius:999px !important; padding:4px 6px !important;
+  box-shadow:0 4px 24px rgba(0,0,0,0.25) !important;}
 .st-key-chatbar > div {width:100% !important;}
-.st-key-chatbar [data-testid="stHorizontalBlock"] {display:flex !important;
-  flex-wrap:nowrap !important; gap:2px !important; align-items:center !important;
-  width:100% !important;}
-.st-key-chatbar [data-testid="stHorizontalBlock"] > div {
-  min-width:0 !important; width:40px !important; max-width:40px !important;
-  flex:0 0 40px !important; padding:0 !important;}
-.st-key-chatbar [data-testid="stHorizontalBlock"] > div:nth-child(2) {
-  width:auto !important; max-width:none !important; flex:1 1 0 !important;}
-.st-key-chatbar div.stButton > button {width:40px !important; height:40px !important;
-  min-height:40px !important; min-width:40px !important; border-radius:50% !important;
-  padding:0 !important; font-size:1.05rem !important; line-height:1 !important;
-  background:transparent !important; border:none !important; color:#111 !important;
+.st-key-chatbar [data-testid="stHorizontalBlock"] {display:flex !important; flex-wrap:nowrap !important;
+  gap:2px !important; align-items:center !important; width:100% !important;}
+.st-key-chatbar [data-testid="stHorizontalBlock"] > div {min-width:0 !important; width:40px !important;
+  max-width:40px !important; flex:0 0 40px !important; padding:0 !important;}
+.st-key-chatbar [data-testid="stHorizontalBlock"] > div:nth-child(3) {width:auto !important;
+  max-width:none !important; flex:1 1 0 !important;}
+.st-key-chatbar div.stButton > button {width:40px !important; height:40px !important; min-height:40px !important;
+  min-width:40px !important; border-radius:50% !important; padding:0 !important; font-size:1.05rem !important;
+  line-height:1 !important; background:transparent !important; border:none !important; color:#111 !important;
   box-shadow:none !important;}
 .st-key-chatbar [data-testid="stTextInput"], .st-key-chatbar [data-testid="stTextInput"] > div {
   width:100% !important; min-width:0 !important; background:transparent !important;}
-.st-key-chatbar [data-testid="stTextInput"] input {border:none !important;
-  background:transparent !important; box-shadow:none !important;
-  height:40px !important; min-height:40px !important; padding:0 0.5rem !important;
+.st-key-chatbar [data-testid="stTextInput"] input {border:none !important; background:transparent !important;
+  box-shadow:none !important; height:40px !important; min-height:40px !important; padding:0 0.5rem !important;
   font-size:0.95rem; width:100% !important; color:#111 !important;}
 </style>
-<div class="card"><h1>🤖 RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>
+<div class="card"><h1>⭐ RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>
 """, unsafe_allow_html=True)
 
-# ---------- Login ----------
 if not st.session_state.user_id:
     st.markdown('<div class="welcome"><p class="hello">👋</p><h2>مرحبا بيك</h2><h3>HELLO</h3>'
                 '<p>دخل لحسابك باش تكمل المحادثات ديالك، ولا صايب حساب جديد في ثواني ✨</p></div>',
@@ -211,10 +157,7 @@ if not st.session_state.user_id:
                     st.session_state.access_token = data["access_token"]
                     st.session_state.user_id = data["user"]["id"]
                     st.session_state.username = username.strip().lower()
-                    st.session_state.auth_mode = None
-                    st.session_state.logged_out = False
-                    save_login_cookie(data, st.session_state.username)
-                    time.sleep(1); st.rerun()
+                    st.session_state.auth_mode = None; st.rerun()
                 else:
                     st.success("✅ تصايب الحساب، دابا دخل من تسجيل الدخول")
                     st.session_state.auth_mode = "login"
@@ -222,32 +165,23 @@ if not st.session_state.user_id:
             st.session_state.auth_mode = None; st.rerun()
     st.stop()
 
-# ---------- Sidebar ----------
 with st.sidebar:
     st.write(f"👤 **{st.session_state.username}**")
     if st.button("➕ محادثة جديدة", use_container_width=True):
         st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
     st.divider()
     for conv in load_conversations():
-        c_title, c_del = st.columns([5, 1])
-        with c_title:
-            if st.button(f"💬 {conv['title']}", key=f"conv_{conv['id']}", use_container_width=True):
-                st.session_state.conversation_id = conv["id"]
-                st.session_state.messages = load_messages(conv["id"]); st.rerun()
-        with c_del:
-            if st.button("🗑️", key=f"del_{conv['id']}", help="مسح هاد المحادثة"):
-                delete_conversation(conv["id"])
-                if st.session_state.conversation_id == conv["id"]:
-                    st.session_state.messages = []
-                    st.session_state.conversation_id = None
-                st.rerun()
+        if st.button(f"💬 {conv['title']}", key=f"conv_{conv['id']}", use_container_width=True):
+            st.session_state.conversation_id = conv["id"]
+            st.session_state.messages = load_messages(conv["id"]); st.rerun()
     st.divider()
+    if st.session_state.conversation_id and st.button("🗑️ مسح هاد المحادثة", use_container_width=True):
+        delete_conversation(st.session_state.conversation_id)
+        st.session_state.messages = []; st.session_state.conversation_id = None; st.rerun()
     if st.button("🚪 خروج", use_container_width=True):
-        clear_login_cookie()
         for k in ["user_id", "username", "access_token", "conversation_id"]:
             st.session_state[k] = None
-        st.session_state.messages = []; st.session_state.conv_cache = None
-        st.session_state.logged_out = True; st.rerun()
+        st.session_state.messages = []; st.session_state.conv_cache = None; st.rerun()
 
 def add_message(role, content, image=None, audio=None):
     if role == "user" and not st.session_state.conversation_id:
@@ -258,7 +192,6 @@ def add_message(role, content, image=None, audio=None):
     st.session_state.messages.append(msg)
     save_message(role, content)
 
-# ---------- Helpers ----------
 IMAGE_TRIGGERS = ["ولد ليا","صاوب ليا","صايب ليا","دير ليا صورة","دير ليا تصويرة","رسم ليا","ارسم ليا","بغيت صورة","بغيت تصويرة","عطيني صورة","عطيني تصويرة","اصنع صورة","أنشئ صورة","ارسم","صورة ديال","تصويرة ديال","bghit tsawra","bghit soura","dessine","generate an image","create an image","draw","image of","picture of","dibuja","zeichne","disegna"]
 IMAGE_HINTS = ["صورة","تصويرة","رسم","image","photo","picture","draw","dessin","tsawra","soura"]
 def need_generate_image(text):
@@ -347,33 +280,68 @@ def speech_to_text(audio_bytes):
         try: return recognizer.recognize_google(audio, language=l)
         except: continue
     return ""
-def generate_image(prompt):
-    with st.spinner("⚡ كنرسم ليك الصورة..."):
-        english = prompt
-        try:
-            tr = client.chat.completions.create(messages=[
-                {"role": "system", "content": "Write ONLY a detailed English image prompt for what the user wants (any language). Anime/cartoon/game stays in original style, never photorealistic. Real subjects: photorealistic, ultra detailed. End: no text, no logo, no watermark."},
-                {"role": "user", "content": prompt}], model="openai/gpt-oss-120b", temperature=0.3, max_tokens=250)
-            english = tr.choices[0].message.content.strip()
-        except: pass
-        encoded = urllib.parse.quote(english)
-        for attempt in range(5):
-            try:
-                r = requests.get(f"https://image.pollinations.ai/prompt/{encoded}?width=640&height=640&seed={random.randint(1,999999)}", timeout=90)
-                if r.status_code == 200 and "image" in r.headers.get("Content-Type",""): return r.content
-                if r.status_code in (402,429,500,502,503,504) and attempt < 4:
-                    wait = min(15 + attempt*10, 50)
-                    st.info(f"⏳ الخدمة عامرة، كنتسنى {wait} ثانية...")
-                    time.sleep(wait); continue
-                return f"Error: {r.status_code}"
-            except Exception as e:
-                if attempt == 4: return f"Error: {e}"
-                time.sleep(10)
-        return "الخدمة ديال الصور عامرة، عاود جرب من بعد دقيقة 🙏"
 def clean_name(query):
     for w in ["شكون هو","شكون هي","واش كتعرف","من هو","who is","شرح","فيديو","عطيني التعريف ديال","التعريف ديال","عطيني كاع الروابط ديال","عطيني الروابط ديال","عطيني كاع الروابط","عطيني الروابط","كاع الروابط","عطيني"]:
         query = query.replace(w, "")
     return query.strip()
+def wiki_search_title(name):
+    if not name: return None, name
+    for lang in ['ar','en','fr']:
+        try:
+            r = requests.get(f"https://{lang}.wikipedia.org/w/api.php",
+                params={"action":"query","list":"search","srsearch":name,"format":"json","srlimit":1},
+                timeout=6, headers={"User-Agent":"Mozilla/5.0"})
+            hits = r.json().get("query",{}).get("search",[])
+            if hits: return lang, hits[0]["title"]
+        except: continue
+    return None, name
+def get_real_photo(text):
+    name = clean_name(text)
+    for w in ["ولد ليا","صاوب ليا","صايب ليا","رسم ليا","بغيت","عطيني","صورة","تصويرة","ديال","شخصية","حقيقية","واقعية"]:
+        name = name.replace(w, "")
+    name = name.strip()
+    if len(name) < 3: return None
+    lang, title = wiki_search_title(name)
+    if not lang: return None
+    try:
+        r = requests.get(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title)}", timeout=6)
+        data = r.json()
+        url = data.get("originalimage",{}).get("source") or data.get("thumbnail",{}).get("source")
+        if url:
+            img = requests.get(url, timeout=15, headers={"User-Agent":"Mozilla/5.0"})
+            if img.status_code == 200 and "image" in img.headers.get("Content-Type",""):
+                return img.content
+    except: pass
+    return None
+def generate_image(prompt):
+    if has(prompt, ["حقيقية","واقعية","شخصية حقيقية"]):
+        photo = get_real_photo(prompt)
+        if photo: return photo
+    english = prompt
+    try:
+        tr = client.chat.completions.create(messages=[
+            {"role": "system", "content": "Write ONLY a detailed English image prompt for what the user wants (any language). Keep the exact named character and their known appearance, outfit and style. Anime/cartoon/game stays in original style, never photorealistic. Real subjects: photorealistic, ultra detailed. End: no text, no logo, no watermark."},
+            {"role": "user", "content": prompt}], model="openai/gpt-oss-120b", temperature=0.3, max_tokens=250)
+        english = tr.choices[0].message.content.strip()
+    except: pass
+    encoded = urllib.parse.quote(english)
+    last_error = ""
+    for attempt in range(6):
+        model = "flux" if attempt % 2 == 0 else "turbo"
+        seed = random.randint(1, 999999999)
+        try:
+            with st.spinner("⚡ كنرسم ليك الصورة..." if attempt == 0 else f"⏳ الخدمة عامرة، كنعاود المحاولة {attempt+1}..."):
+                r = requests.get(
+                    f"https://image.pollinations.ai/prompt/{encoded}?width=640&height=640&seed={seed}&model={model}&nologo=true&referrer=rambot",
+                    timeout=90, headers={"User-Agent":"Mozilla/5.0"})
+            if r.status_code == 200 and "image" in r.headers.get("Content-Type","") and len(r.content) > 5000:
+                return r.content
+            last_error = f"Error: {r.status_code}"
+        except Exception as e:
+            last_error = f"Error: {e}"
+        if attempt < 5:
+            time.sleep(min(6 + attempt * 6, 30))
+    return f"{last_error} - الخدمة ديال الصور عامرة، عاود جرب من بعد دقيقة 🙏"
 def get_youtube_direct(query):
     q = urllib.parse.quote(query)
     for base in ["https://inv.nadeko.net", "https://invidious.privacyredirect.com"]:
@@ -384,8 +352,10 @@ def get_youtube_direct(query):
     return f"https://www.youtube.com/results?search_query={q}"
 def get_all_sources(query):
     clean = clean_name(query) or st.session_state.get("last_topic","")
+    found_lang, clean = wiki_search_title(clean)
     wiki_link, wiki_title, info, found = f"https://ar.wikipedia.org/wiki/{urllib.parse.quote(clean)}", clean, None, False
-    for lang in ['ar','fr','en']:
+    langs = [found_lang] if found_lang else ['ar','fr','en']
+    for lang in langs:
         try:
             r = requests.get(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(clean)}", timeout=5)
             if r.status_code == 200:
@@ -398,7 +368,7 @@ def get_all_sources(query):
                 break
         except: continue
     fb = insta = yt = None
-    for lang in ['en','ar','fr']:
+    for lang in langs:
         try:
             r = requests.get(f"https://{lang}.wikipedia.org/w/api.php?action=parse&page={urllib.parse.quote(clean)}&prop=externallinks&format=json",
                              timeout=5, headers={"User-Agent": "Mozilla/5.0"})
@@ -452,7 +422,7 @@ def answer(text, image=None):
     if has(text, ["شكون","من هو","واش كتعرف","تعريف","who is","عطيني التعريف"]):
         sources, info, found, clean = get_all_sources(text)
         if not found:
-            return f"قلبت على '{clean}' وما لقيتش شي شخصية مشهورة بهاد الاسم. تأكد من الاسم.", None
+            return f"ما لقيتش تعريف مؤكد ديال '{clean}'، ولكن هاهما الروابط لتحت:{sources}", None
         messages = [{"role": "system", "content": f"{get_system_prompt(today_str)}\nعطي التعريف ديال {clean} من: {info}"}] + get_text_messages()
         response, error = call_groq(messages)
         base = f"التعريف ديال {clean}:\n\n{info}" if error else f"التعريف ديال {clean}:\n\n{info}\n\n{response}"
@@ -463,7 +433,7 @@ def answer(text, image=None):
     if has(text, ["ما فهمتش","مافهمتش","فيديو","video","وريني","كيفاش","شرح"]):
         response += f"\n\n🎥 **فيديو نيشان:**\n{get_youtube_direct(text)}"
     return response, None
-def process(text, image=None):
+def process(text, image=None, autoplay=False):
     add_message("user", f"[صورة] {text}" if image else text)
     with st.chat_message("user"): st.markdown(text)
     with st.chat_message("assistant"):
@@ -472,13 +442,12 @@ def process(text, image=None):
         st.markdown(response)
         if img:
             st.image(img); st.session_state.last_image = img
-            st.download_button("📥 تحميل الصورة", img, "image.png")
+            st.download_button("📥 تحميل الصورة", img, "image.png", key=f"dl_{time.time()}")
         audio = text_to_speech(response, detect_language(text))
         audio_bytes = audio.getvalue() if audio else None
-        if audio_bytes: st.audio(audio_bytes, format="audio/mp3")
+        if audio_bytes: st.audio(audio_bytes, format="audio/mp3", autoplay=autoplay)
     add_message("assistant", response, image=img, audio=audio_bytes)
 
-# ---------- Chat UI ----------
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         if msg.get("image"): st.image(msg["image"])
@@ -526,13 +495,34 @@ if st.session_state.show_mic:
                 st.session_state.show_mic = False
                 process(user_text); st.rerun()
 
+if st.session_state.show_call:
+    st.markdown('<p class="section-title">📞 مكالمة مع RAM Bot</p>', unsafe_allow_html=True)
+    st.write("هضر وسالي، غادي يجاوبك بالصوت بوحدو. باش تقطع المكالمة ورك على زر التيليفون عاوتاني.")
+    call_audio = st.audio_input(" ", label_visibility="collapsed", key=f"call_{st.session_state.chat_key}")
+    if call_audio:
+        h = hashlib.md5(call_audio.getvalue()).hexdigest()
+        if h != st.session_state.last_audio_hash:
+            st.session_state.last_audio_hash = h
+            with st.spinner("كنسمعك..."):
+                user_text = speech_to_text(call_audio)
+            if user_text:
+                st.session_state.chat_key += 1
+                process(user_text, autoplay=True); st.rerun()
+            else:
+                st.warning("ما سمعتكش مزيان، عاود هضر 🎤")
+
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
 with st.container(key="chatbar"):
-    c_mic, c_text, c_send, c_plus = st.columns([1, 5, 1, 1])
+    c_mic, c_call, c_text, c_send, c_plus = st.columns([1, 1, 5, 1, 1])
     with c_mic:
         if st.button("", icon=":material/mic:"):
-            st.session_state.show_mic = not st.session_state.show_mic; st.rerun()
+            st.session_state.show_mic = not st.session_state.show_mic
+            st.session_state.show_call = False; st.rerun()
+    with c_call:
+        if st.button("", icon=":material/call:"):
+            st.session_state.show_call = not st.session_state.show_call
+            st.session_state.show_mic = False; st.rerun()
     with c_text:
         prompt = st.text_input("اسأل RAM Bot", placeholder="اسأل RAM Bot",
                                label_visibility="collapsed", key=f"main_{st.session_state.chat_key}")
