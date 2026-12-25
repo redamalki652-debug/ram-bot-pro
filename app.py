@@ -526,6 +526,7 @@ if st.session_state.show_call:
     @keyframes sea {from {background-position:50% 0%; transform:scale(1);}
       to {background-position:50% 100%; transform:scale(1.06);}}
     #status {color:white; font-size:18px; font-weight:bold; min-height:26px; padding:0 10px;}
+    #reply {color:white; font-size:16px; min-height:24px; padding:2px 10px;}
     .bar {display:flex; align-items:center; gap:8px; padding:10px;}
     .btn {width:56px; height:56px; min-width:56px; border-radius:50%; border:none;
       font-size:24px; cursor:pointer; display:flex; align-items:center; justify-content:center;}
@@ -539,6 +540,7 @@ if st.session_state.show_call:
     </style>
     <div class="star"></div>
     <div id="status">كنسمعك... هضر</div>
+    <div id="reply"></div>
     <div class="bar">
       <button class="btn" id="close">✕</button>
       <button class="btn" id="mute"></button>
@@ -555,11 +557,16 @@ if st.session_state.show_call:
     const MIC_OFF = '<svg width="26" height="26" viewBox="0 0 24 24" fill="black"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M17 11a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/><line x1="3" y1="3" x2="21" y2="21" stroke="black" stroke-width="2"/></svg>';
     let history = [{role:"system", content: SYSTEM + " هادي مكالمة صوتية. جاوب غير على آخر سؤال في جملة وحدة قصيرة بالدارجة. إلا بدل المستخدم الموضوع، نسى الموضوع القديم نهائيا وجاوب غير على الموضوع الجديد. ما تخلطش جوج مواضيع، ما تعاودش الهضرة، وسالي وسكت."}];
     let active = true, speaking = false, muted = false, busy = false, speakId = 0, busySince = 0;
-    let pendingText = "", pendingTimer = null, lastAsked = "", lastAskedAt = 0;
+    let pendingText = "", pendingTimer = null, lastAsked = "", lastAskedAt = 0, errorUntil = 0;
     const status = document.getElementById("status");
+    const replyBox = document.getElementById("reply");
     const muteBtn = document.getElementById("mute");
     muteBtn.innerHTML = MIC_ON;
     let recognition = null, listening = false;
+    function showError(msg) {
+      errorUntil = Date.now() + 15000;
+      status.textContent = "خطأ: " + msg;
+    }
     async function groqOne(model, messages) {
       const body = {model:model, messages:messages, max_tokens:800, temperature:0.7};
       if (model.includes("gpt-oss")) body.reasoning_effort = "low";
@@ -590,6 +597,7 @@ if st.session_state.show_call:
       lastAsked = text; lastAskedAt = Date.now();
       busy = true; busySince = Date.now();
       status.textContent = "كنفكر...";
+      replyBox.textContent = "";
       history.push({role:"user", content:text});
       try {
         const reply = await groq(history);
@@ -597,7 +605,7 @@ if st.session_state.show_call:
         speak(reply);
       } catch(err) {
         busy = false;
-        status.textContent = "خطأ: " + err.message;
+        showError(err.message);
       }
     }
     async function askImage(dataUrl) {
@@ -614,7 +622,7 @@ if st.session_state.show_call:
         speak(reply);
       } catch(err) {
         busy = false;
-        status.textContent = "خطأ: " + err.message;
+        showError(err.message);
       }
     }
     function startRecording() {
@@ -648,7 +656,7 @@ if st.session_state.show_call:
         };
         recognition.onerror = (e) => {
           if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-            status.textContent = "الميكرو محبوس، سمح بيه في المتصفح الفوق";
+            showError("الميكرو محبوس، سمح بيه في المتصفح الفوق");
           }
         };
         recognition.onend = () => {
@@ -659,44 +667,64 @@ if st.session_state.show_call:
       try {
         recognition.start();
         listening = true;
-        if (!busy && !speaking) status.textContent = "كنسمعك... هضر";
+        if (!busy && !speaking && Date.now() > errorUntil) status.textContent = "كنسمعك... هضر";
       } catch(e) {}
     }
     async function speak(text) {
       speaking = true; busySince = Date.now();
       const myId = ++speakId;
       const clean = text.replace(/[*#_`]/g, "").trim() || "واخا";
+      replyBox.textContent = clean;
       status.textContent = "كنهضر...";
       let done = false;
       const finish = () => {
         if (done || myId !== speakId) return;
         done = true;
         speaking = false; busy = false;
-        status.textContent = "كنسمعك... هضر";
+        if (Date.now() > errorUntil) status.textContent = "كنسمعك... هضر";
       };
-      try {
-        const r = await fetch("https://api.groq.com/openai/v1/audio/speech", {
-          method:"POST",
-          headers:{"Content-Type":"application/json", "Authorization":"Bearer " + KEY},
-          body: JSON.stringify({model:"canopylabs/orpheus-arabic-saudi", voice:"fahad",
-                                input: clean.slice(0, 300), response_format:"wav"})
-        });
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        const blob = await r.blob();
-        const audio = new Audio(URL.createObjectURL(blob));
-        window.currentAudio = audio;
-        audio.volume = 1;
-        audio.onended = finish;
-        audio.onerror = finish;
-        await audio.play();
-      } catch(e) {
-        const u = new SpeechSynthesisUtterance(clean);
-        window.currentUtterance = u;
-        u.lang = "ar-MA"; u.volume = 1;
-        u.onend = finish; u.onerror = finish;
-        speechSynthesis.speak(u);
-        setTimeout(finish, Math.max(4000, clean.length * 130));
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const r = await fetch("https://api.groq.com/openai/v1/audio/speech", {
+            method:"POST",
+            headers:{"Content-Type":"application/json", "Authorization":"Bearer " + KEY},
+            body: JSON.stringify({model:"canopylabs/orpheus-arabic-saudi", voice:"fahad",
+                                  input: clean.slice(0, 300), response_format:"wav"})
+          });
+          if (!r.ok) {
+            let msg = "HTTP " + r.status;
+            try { const d = await r.json(); msg = (d.error && d.error.message) || msg; } catch(e) {}
+            throw new Error(msg);
+          }
+          const blob = await r.blob();
+          if (blob.size < 1000) throw new Error("الصوت خاوي");
+          const audio = new Audio(URL.createObjectURL(blob));
+          window.currentAudio = audio;
+          audio.volume = 1;
+          audio.onended = finish;
+          audio.onerror = () => { if (attempt === 0) speakRetry(clean, myId, finish); else finish(); };
+          await audio.play();
+          return;
+        } catch(e) {
+          if (attempt === 1) showError("الصوت: " + e.message);
+        }
       }
+      const u = new SpeechSynthesisUtterance(clean);
+      window.currentUtterance = u;
+      u.lang = "ar-MA"; u.volume = 1;
+      u.onend = finish; u.onerror = finish;
+      speechSynthesis.cancel();
+      speechSynthesis.resume();
+      speechSynthesis.speak(u);
+      setTimeout(finish, Math.max(4000, clean.length * 130));
+    }
+    function speakRetry(clean, myId, finish) {
+      const u = new SpeechSynthesisUtterance(clean);
+      window.currentUtterance = u;
+      u.lang = "ar-MA"; u.volume = 1;
+      u.onend = finish; u.onerror = finish;
+      speechSynthesis.speak(u);
+      setTimeout(finish, Math.max(4000, clean.length * 130));
     }
     setInterval(() => {
       if (!active || muted) return;
@@ -741,7 +769,7 @@ if st.session_state.show_call:
     """
     call_html = call_html.replace("__KEY__", json.dumps(GROQ_KEY))
     call_html = call_html.replace("__SYSTEM__", json.dumps(get_system_prompt(today_str)))
-    components.html(call_html, height=480)
+    components.html(call_html, height=510)
     st.stop()
 
 for msg in st.session_state.messages:
