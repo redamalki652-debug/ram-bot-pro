@@ -104,7 +104,7 @@ st.markdown("""
 .section-title {color:white; font-size:1.5rem; font-weight:bold; margin-top:1rem;}
 .footer {text-align:center; color:white; font-size:1.1rem; margin:1rem 0; font-weight:bold;}
 div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-weight:bold; padding:0.5rem 0.8rem;}
-.call-star {width:230px; height:230px; margin:1rem auto;
+.call-star {width:260px; height:260px; margin:3rem auto 1rem auto;
   clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
   background: linear-gradient(180deg,#7ec8ff 0%,#1a73e8 45%,#ffffff 55%,#1a73e8 65%,#0b3d91 100%);
   background-size:100% 220%;
@@ -135,8 +135,9 @@ div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-we
   box-shadow:none !important; height:40px !important; min-height:40px !important; padding:0 0.5rem !important;
   font-size:0.95rem; width:100% !important; color:#111 !important;}
 </style>
-<div class="card"><h1>🤖 RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>
 """, unsafe_allow_html=True)
+if not st.session_state.show_call:
+    st.markdown('<div class="card"><h1>🤖 RAM Bot v1.0</h1><p><b>المطور:</b> رضا مالكي</p></div>', unsafe_allow_html=True)
 
 if not st.session_state.user_id:
     st.markdown('<div class="welcome"><p class="hello">👋</p><h2>مرحبا بيك</h2><h3>HELLO</h3>'
@@ -174,23 +175,24 @@ if not st.session_state.user_id:
             st.session_state.auth_mode = None; st.rerun()
     st.stop()
 
-with st.sidebar:
-    st.write(f"👤 **{st.session_state.username}**")
-    if st.button("➕ محادثة جديدة", use_container_width=True):
-        st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
-    st.divider()
-    for conv in load_conversations():
-        if st.button(f"💬 {conv['title']}", key=f"conv_{conv['id']}", use_container_width=True):
-            st.session_state.conversation_id = conv["id"]
-            st.session_state.messages = load_messages(conv["id"]); st.rerun()
-    st.divider()
-    if st.session_state.conversation_id and st.button("🗑️ مسح هاد المحادثة", use_container_width=True):
-        delete_conversation(st.session_state.conversation_id)
-        st.session_state.messages = []; st.session_state.conversation_id = None; st.rerun()
-    if st.button("🚪 خروج", use_container_width=True):
-        for k in ["user_id", "username", "access_token", "conversation_id"]:
-            st.session_state[k] = None
-        st.session_state.messages = []; st.session_state.conv_cache = None; st.rerun()
+if not st.session_state.show_call:
+    with st.sidebar:
+        st.write(f"👤 **{st.session_state.username}**")
+        if st.button("➕ محادثة جديدة", use_container_width=True):
+            st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
+        st.divider()
+        for conv in load_conversations():
+            if st.button(f"💬 {conv['title']}", key=f"conv_{conv['id']}", use_container_width=True):
+                st.session_state.conversation_id = conv["id"]
+                st.session_state.messages = load_messages(conv["id"]); st.rerun()
+        st.divider()
+        if st.session_state.conversation_id and st.button("🗑️ مسح هاد المحادثة", use_container_width=True):
+            delete_conversation(st.session_state.conversation_id)
+            st.session_state.messages = []; st.session_state.conversation_id = None; st.rerun()
+        if st.button("🚪 خروج", use_container_width=True):
+            for k in ["user_id", "username", "access_token", "conversation_id"]:
+                st.session_state[k] = None
+            st.session_state.messages = []; st.session_state.conv_cache = None; st.rerun()
 
 def add_message(role, content, image=None, audio=None):
     if role == "user" and not st.session_state.conversation_id:
@@ -442,20 +444,43 @@ def answer(text, image=None):
     if has(text, ["ما فهمتش","مافهمتش","فيديو","video","وريني","كيفاش","شرح"]):
         response += f"\n\n🎥 **فيديو نيشان:**\n{get_youtube_direct(text)}"
     return response, None
-def process(text, image=None, autoplay=False):
+def process(text, image=None, autoplay=False, quiet=False):
     add_message("user", f"[صورة] {text}" if image else text)
-    with st.chat_message("user"): st.markdown(text)
-    with st.chat_message("assistant"):
-        with st.spinner("كنفكر..."):
-            response, img = answer(text, image)
-        st.markdown(response)
-        if img:
-            st.image(img); st.session_state.last_image = img
-            st.download_button("📥 تحميل الصورة", img, "image.png", key=f"dl_{time.time()}")
-        audio = text_to_speech(response, detect_language(text))
-        audio_bytes = audio.getvalue() if audio else None
-        if audio_bytes: st.audio(audio_bytes, format="audio/mp3", autoplay=autoplay)
+    if not quiet:
+        with st.chat_message("user"): st.markdown(text)
+    with st.spinner("كنفكر..."):
+        response, img = answer(text, image)
+    audio = text_to_speech(response, detect_language(text))
+    audio_bytes = audio.getvalue() if audio else None
+    if quiet:
+        if audio_bytes: st.audio(audio_bytes, format="audio/mp3", autoplay=True)
+    else:
+        with st.chat_message("assistant"):
+            st.markdown(response)
+            if img:
+                st.image(img); st.session_state.last_image = img
+                st.download_button("📥 تحميل الصورة", img, "image.png", key=f"dl_{time.time()}")
+            if audio_bytes: st.audio(audio_bytes, format="audio/mp3", autoplay=autoplay)
     add_message("assistant", response, image=img, audio=audio_bytes)
+
+# ---------- صفحة المكالمة بوحدها ----------
+if st.session_state.show_call:
+    st.markdown('<div class="call-star"></div>', unsafe_allow_html=True)
+    call_audio = st.audio_input(" ", label_visibility="collapsed", key=f"call_{st.session_state.chat_key}")
+    if st.button("✕", use_container_width=True):
+        st.session_state.show_call = False; st.rerun()
+    if call_audio:
+        h = hashlib.md5(call_audio.getvalue()).hexdigest()
+        if h != st.session_state.last_call_hash:
+            st.session_state.last_call_hash = h
+            with st.spinner("كنسمعك..."):
+                user_text = speech_to_text(call_audio)
+            if user_text:
+                st.session_state.chat_key += 1
+                process(user_text, autoplay=True, quiet=True)
+            else:
+                st.warning("ما سمعتكش مزيان، عاود هضر 🎤")
+    st.stop()
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -504,30 +529,13 @@ if st.session_state.show_mic:
                 st.session_state.show_mic = False
                 process(user_text); st.rerun()
 
-if st.session_state.show_call:
-    st.markdown('<div class="call-star"></div>', unsafe_allow_html=True)
-    st.markdown('<p class="section-title" style="text-align:center;">📞 مكالمة مع RAM Bot</p>', unsafe_allow_html=True)
-    st.write("هضر وسالي التسجيل، غادي يجاوبك بالصوت. باش تقطع، ورك على دائرة الصوت الزرقاء عاوتاني.")
-    call_audio = st.audio_input(" ", label_visibility="collapsed", key=f"call_{st.session_state.chat_key}")
-    if call_audio:
-        h = hashlib.md5(call_audio.getvalue()).hexdigest()
-        if h != st.session_state.last_call_hash:
-            st.session_state.last_call_hash = h
-            with st.spinner("كنسمعك..."):
-                user_text = speech_to_text(call_audio)
-            if user_text:
-                st.session_state.chat_key += 1
-                process(user_text, autoplay=True)
-            else:
-                st.warning("ما سمعتكش مزيان، عاود هضر 🎤")
-
 st.markdown('<div class="footer">صنع بـ ❤️ بواسطة رضا مالكي</div>', unsafe_allow_html=True)
 
 with st.container(key="chatbar"):
     c_call, c_mic, c_text, c_send, c_plus = st.columns([1, 1, 5, 1, 1])
     with c_call:
         if st.button("", icon=":material/graphic_eq:"):
-            st.session_state.show_call = not st.session_state.show_call
+            st.session_state.show_call = True
             st.session_state.show_mic = False; st.rerun()
     with c_mic:
         if st.button("", icon=":material/mic:"):
