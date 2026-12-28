@@ -134,6 +134,21 @@ def delete_conversation(cid):
                         headers=sb_headers(st.session_state.access_token), timeout=10)
     except: pass
     st.session_state.conv_cache = None
+def load_profile():
+    try:
+        r = requests.get(f"{SUPABASE_URL}/rest/v1/profiles?select=plan,calls_used,calls_date&id=eq.{st.session_state.user_id}",
+                         headers=sb_headers(st.session_state.access_token), timeout=10)
+        data = r.json() if r.status_code == 200 else []
+        return data[0] if data else {"plan": "free", "calls_used": 0, "calls_date": None}
+    except:
+        return {"plan": "free", "calls_used": 0, "calls_date": None}
+def use_daily_call():
+    try:
+        r = requests.post(f"{SUPABASE_URL}/rest/v1/rpc/use_daily_call",
+                          headers=sb_headers(st.session_state.access_token), json={}, timeout=10)
+        return r.json() if r.status_code == 200 else None
+    except:
+        return None
 
 for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_key": 0,
              "last_image": None, "last_audio_hash": None, "last_topic": "",
@@ -223,7 +238,13 @@ if not st.session_state.user_id:
 
 if not st.session_state.show_call:
     with st.sidebar:
-        st.write(f"👤 **{st.session_state.username}**")
+        profile = load_profile()
+        plan = profile.get("plan", "free")
+        badge = {"vip": "👑 VIP", "pro": "⭐ PRO"}.get(plan, "FREE")
+        limit = {"vip": 60, "pro": 30}.get(plan, 5)
+        used = profile.get("calls_used", 0) if str(profile.get("calls_date")) == str(datetime.now().date()) else 0
+        st.write(f"👤 **{st.session_state.username}** · {badge}")
+        st.caption(f"📞 مكالمات اليوم: {used} / {limit}")
         if st.button("➕ محادثة جديدة", use_container_width=True):
             st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
         st.divider()
@@ -850,8 +871,11 @@ with st.container(key="chatbar"):
     c_call, c_mic, c_text, c_plus = st.columns([1, 1, 5, 1])
     with c_call:
         if st.button("", icon=":material/graphic_eq:"):
-            st.session_state.show_call = True
-            st.session_state.show_mic = False; st.rerun()
+            if use_daily_call() == -1:
+                st.error("سالات ليك مكالمات اليوم ⭐")
+            else:
+                st.session_state.show_call = True
+                st.session_state.show_mic = False; st.rerun()
     with c_mic:
         if st.button("", icon=":material/mic:"):
             st.session_state.show_mic = not st.session_state.show_mic
