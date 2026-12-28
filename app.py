@@ -197,7 +197,7 @@ div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-we
 .st-key-chatbar [data-testid="stTextInput"] input {border:none !important; background:transparent !important;
   box-shadow:none !important; height:40px !important; min-height:40px !important; padding:0 0.5rem !important;
   font-size:0.95rem; width:100% !important; color:#111 !important;}
-.st-key-upgrade_top {position:fixed !important; top:3.6rem !important; right:4.5rem !important; z-index:1000 !important;}
+.st-key-upgrade_top {position:fixed !important; top:7.2rem !important; right:1rem !important; z-index:1000 !important;}
 .st-key-upgrade_top button {background:#e8f0fe !important; color:#1a73e8 !important;
   border:none !important; border-radius:999px !important; font-weight:bold !important;
   padding:0.45rem 1.1rem !important; box-shadow:0 2px 10px rgba(0,0,0,0.15) !important;}
@@ -241,7 +241,7 @@ if not st.session_state.user_id:
     st.stop()
 
 if not st.session_state.show_call:
-    if st.button("ترقية", icon=":material/diamond:", key="upgrade_top"):
+    if st.button("ترقية", icon=":material/star:", key="upgrade_top"):
         st.session_state.show_pricing = True; st.rerun()
     with st.sidebar:
         profile = load_profile()
@@ -277,7 +277,6 @@ if st.session_state.get("show_pricing") and not st.session_state.show_call:
     .stApp {background:#f7f7f8 !important;}
     .go-page {background:white; border-radius:28px; padding:2rem 1.4rem; text-align:center;
       box-shadow:0 10px 30px rgba(0,0,0,0.12); color:#111; direction:rtl;}
-    .go-page .spark {font-size:3.2rem; margin:0; color:#1a73e8;}
     .go-page h2 {font-size:2rem; margin:0.2rem 0; color:#111;}
     .go-page .sub {color:#666; font-size:1.05rem;}
     .go-table {width:100%; border:1px solid #e5e5e5; border-radius:18px;
@@ -288,7 +287,13 @@ if st.session_state.get("show_pricing") and not st.session_state.show_call:
     .go-table .feat {text-align:right; font-weight:bold;}
     </style>
     <div class="go-page">
-      <p class="spark">✦</p>
+      <svg width="96" height="96" viewBox="0 0 100 100">
+        <defs><linearGradient id="ramg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#7ec8ff"/><stop offset="0.5" stop-color="#667eea"/>
+          <stop offset="1" stop-color="#764ba2"/></linearGradient></defs>
+        <polygon points="50,2 61,35 98,35 68,57 79,91 50,70 21,91 32,57 2,35 39,35" fill="url(#ramg)"/>
+        <text x="50" y="60" text-anchor="middle" font-size="30" font-weight="bold" fill="white">R</text>
+      </svg>
       <h2>احصل على<br>RAM Bot PRO</h2>
       <p class="sub">مكالمات أكثر، ومزايا أكبر كل يوم</p>
       <table class="go-table">
