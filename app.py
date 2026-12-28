@@ -153,7 +153,7 @@ def use_daily_call():
 for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_key": 0,
              "last_image": None, "last_audio_hash": None, "last_topic": "",
              "user_id": None, "username": None, "access_token": None, "refresh_token": None,
-             "clear_login": False,
+             "clear_login": False, "show_pricing": False,
              "conversation_id": None, "auth_mode": None, "conv_cache": None,
              "show_plus": False, "show_mic": False, "show_call": False}.items():
     if k not in st.session_state: st.session_state[k] = v
@@ -197,6 +197,10 @@ div.stButton > button {border-radius:999px !important; font-size:1.1rem; font-we
 .st-key-chatbar [data-testid="stTextInput"] input {border:none !important; background:transparent !important;
   box-shadow:none !important; height:40px !important; min-height:40px !important; padding:0 0.5rem !important;
   font-size:0.95rem; width:100% !important; color:#111 !important;}
+.st-key-upgrade_top {position:fixed !important; top:3.6rem !important; right:4.5rem !important; z-index:1000 !important;}
+.st-key-upgrade_top button {background:#e8f0fe !important; color:#1a73e8 !important;
+  border:none !important; border-radius:999px !important; font-weight:bold !important;
+  padding:0.45rem 1.1rem !important; box-shadow:0 2px 10px rgba(0,0,0,0.15) !important;}
 </style>
 """, unsafe_allow_html=True)
 if not st.session_state.show_call:
@@ -237,6 +241,8 @@ if not st.session_state.user_id:
     st.stop()
 
 if not st.session_state.show_call:
+    if st.button("ترقية", icon=":material/diamond:", key="upgrade_top"):
+        st.session_state.show_pricing = True; st.rerun()
     with st.sidebar:
         profile = load_profile()
         plan = profile.get("plan", "free")
@@ -264,6 +270,47 @@ if not st.session_state.show_call:
             try: st.query_params.clear()
             except: pass
             st.rerun()
+
+if st.session_state.get("show_pricing") and not st.session_state.show_call:
+    st.markdown("""
+    <style>
+    .stApp {background:#f7f7f8 !important;}
+    .go-page {background:white; border-radius:28px; padding:2rem 1.4rem; text-align:center;
+      box-shadow:0 10px 30px rgba(0,0,0,0.12); color:#111; direction:rtl;}
+    .go-page .spark {font-size:3.2rem; margin:0; color:#1a73e8;}
+    .go-page h2 {font-size:2rem; margin:0.2rem 0; color:#111;}
+    .go-page .sub {color:#666; font-size:1.05rem;}
+    .go-table {width:100%; border:1px solid #e5e5e5; border-radius:18px;
+      border-collapse:separate; border-spacing:0; overflow:hidden; margin:1.2rem 0;}
+    .go-table td, .go-table th {padding:0.8rem 0.5rem; border-bottom:1px solid #eee; font-size:0.95rem;}
+    .go-table th {color:#666; font-weight:bold;}
+    .go-table .pro {color:#1a73e8; font-weight:bold;}
+    .go-table .feat {text-align:right; font-weight:bold;}
+    </style>
+    <div class="go-page">
+      <p class="spark">✦</p>
+      <h2>احصل على<br>RAM Bot PRO</h2>
+      <p class="sub">مكالمات أكثر، ومزايا أكبر كل يوم</p>
+      <table class="go-table">
+        <tr><th class="feat">الميزات</th><th>مجاني</th><th class="pro">PRO</th><th class="pro">VIP</th></tr>
+        <tr><td class="feat">المحادثة الأساسية</td><td>✓</td><td class="pro">✓</td><td class="pro">✓</td></tr>
+        <tr><td class="feat">مكالمات في اليوم</td><td>5</td><td class="pro">30</td><td class="pro">60</td></tr>
+        <tr><td class="feat">توليد الصور</td><td>✓</td><td class="pro">✓</td><td class="pro">✓</td></tr>
+        <tr><td class="feat">شارة خاصة</td><td>—</td><td class="pro">PRO</td><td class="pro">VIP</td></tr>
+        <tr><td class="feat">الثمن</td><td>0 درهم</td><td class="pro">20 درهم/شهر</td><td class="pro">50 درهم/شهر</td></tr>
+      </table>
+      <p class="sub">الخلاص بـ Cash Plus ولا Wafacash، وصيفط الوصل في واتساب باش تتفعل ليك الخطة</p>
+    </div>
+    """, unsafe_allow_html=True)
+    st.link_button("الترقية إلى PRO",
+                   "https://wa.me/212681900725?text=سلام، بغيت نشترك في PRO، اسم المستخدم ديالي هو: ",
+                   use_container_width=True, type="primary")
+    st.link_button("الترقية إلى VIP",
+                   "https://wa.me/212681900725?text=سلام، بغيت نشترك في VIP، اسم المستخدم ديالي هو: ",
+                   use_container_width=True)
+    if st.button("✕ إغلاق", use_container_width=True):
+        st.session_state.show_pricing = False; st.rerun()
+    st.stop()
 
 def add_message(role, content, image=None, audio=None):
     if role == "user" and not st.session_state.conversation_id:
