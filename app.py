@@ -149,7 +149,16 @@ def use_daily_call():
         return r.json() if r.status_code == 200 else None
     except:
         return None
+def admin_set_plan(username, plan):
+    try:
+        r = requests.post(f"{SUPABASE_URL}/rest/v1/rpc/admin_set_plan",
+            headers=sb_headers(st.session_state.access_token),
+            json={"p_username": username, "p_plan": plan}, timeout=10)
+        return r.status_code in (200, 204), r.text
+    except Exception as e:
+        return False, str(e)
 
+# نهاية الجزء 1
 for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_key": 0,
              "last_image": None, "last_audio_hash": None, "last_topic": "",
              "user_id": None, "username": None, "access_token": None, "refresh_token": None,
@@ -251,6 +260,14 @@ if not st.session_state.show_call:
         used = profile.get("calls_used", 0) if str(profile.get("calls_date")) == str(datetime.now().date()) else 0
         st.write(f"👤 **{st.session_state.username}** · {badge}")
         st.caption(f"📞 مكالمات اليوم: {used} / {limit}")
+        if st.session_state.username == "redamalki2":
+            st.divider()
+            st.subheader("لوحة التحكم 👑")
+            admin_user = st.text_input("اسم المستخدم", key="admin_user")
+            admin_plan = st.selectbox("الخطة", ["pro", "vip", "free"], key="admin_plan")
+            if st.button("تفعيل ✅", use_container_width=True):
+                ok, msg = admin_set_plan(admin_user.strip(), admin_plan)
+                st.success("تم التفعيل ✅") if ok else st.error(msg)
         if st.button("➕ محادثة جديدة", use_container_width=True):
             st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
         st.divider()
@@ -271,6 +288,7 @@ if not st.session_state.show_call:
             except: pass
             st.rerun()
 
+# نهاية الجزء 2
 if st.session_state.get("show_pricing") and not st.session_state.show_call:
     st.markdown("""
     <style>
@@ -447,6 +465,8 @@ def get_real_photo(text):
                 return img.content
     except: pass
     return None
+
+# نهاية الجزء 3
 def generate_image(prompt):
     if has(prompt, ["حقيقية","واقعية","شخصية حقيقية"]):
         photo = get_real_photo(prompt)
@@ -582,6 +602,7 @@ def process(text, image=None, autoplay=False):
         if audio_bytes: st.audio(audio_bytes, format="audio/mp3", autoplay=autoplay)
     add_message("assistant", response, image=img, audio=audio_bytes)
 
+# نهاية الجزء 4
 # ---------- صفحة المكالمة المباشرة بوحدها ----------
 if st.session_state.show_call:
     today_str, _ = get_today_info()
@@ -721,6 +742,7 @@ if st.session_state.show_call:
         showError(err.message);
       }
     }
+    // نهاية الجزء 5
     function startUtterance() {
       if (recording || !micStream) return;
       chunks = [];
@@ -942,3 +964,5 @@ with st.container(key="chatbar"):
 if prompt:
     st.session_state.chat_key += 1
     process(prompt); st.rerun()
+
+# نهاية الكود كامل
