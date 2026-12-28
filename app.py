@@ -153,12 +153,13 @@ def admin_set_plan(username, plan):
     try:
         r = requests.post(f"{SUPABASE_URL}/rest/v1/rpc/admin_set_plan",
             headers=sb_headers(st.session_state.access_token),
-            json={"p_username": username, "p_plan": plan}, timeout=10)
+            json={"target_username": username, "new_plan": plan}, timeout=10)
         return r.status_code in (200, 204), r.text
     except Exception as e:
         return False, str(e)
 
 # نهاية الجزء 1
+
 for k, v in {"messages": [], "uploaded_image": None, "uploader_key": 0, "chat_key": 0,
              "last_image": None, "last_audio_hash": None, "last_topic": "",
              "user_id": None, "username": None, "access_token": None, "refresh_token": None,
@@ -267,7 +268,8 @@ if not st.session_state.show_call:
             admin_plan = st.selectbox("الخطة", ["pro", "vip", "free"], key="admin_plan")
             if st.button("تفعيل ✅", use_container_width=True):
                 ok, msg = admin_set_plan(admin_user.strip(), admin_plan)
-                st.success("تم التفعيل ✅") if ok else st.error(msg)
+                if ok: st.success("تم التفعيل ✅")
+                else: st.error(msg)
         if st.button("➕ محادثة جديدة", use_container_width=True):
             st.session_state.messages = []; st.session_state.conversation_id = None; st.session_state.last_topic = ""; st.rerun()
         st.divider()
